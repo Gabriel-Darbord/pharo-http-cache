@@ -128,6 +128,12 @@ HTTPCachePolicy >> describe: anEntry at: now [
 ]
 
 { #category : 'private - deciding' }
+HTTPCachePolicy >> doesErrorAllow: staleness in: someDirectives [
+
+	^ staleness <= (someDirectives secondsAt: 'stale-if-error' ifAbsent: [ ^ false ] ifInvalid: [ ^ false ])
+]
+
+{ #category : 'private - deciding' }
 HTTPCachePolicy >> fetch: aString rule: aSymbol entry: anEntry [
 
 	^ HTTPCacheFetch forwardReason: aString reason: (HTTPCacheReason rule: aSymbol) entry: anEntry
@@ -221,7 +227,7 @@ HTTPCachePolicy >> lifetimeOf: anEntry [
 HTTPCachePolicy >> maxStaleOf: aRequest [
 	"Without a number, any staleness will do. Without the directive, none: -1."
 
-	(aRequest directives includesUnqualified: 'max-stale') ifTrue: [ ^ SmallInteger maxVal ].
+	(aRequest directives includesBare: 'max-stale') ifTrue: [ ^ SmallInteger maxVal ].
 	^ aRequest directives secondsAt: 'max-stale' ifAbsent: [ -1 ] ifInvalid: [ -1 ]
 ]
 
@@ -370,18 +376,18 @@ HTTPCachePolicy >> staleAllowanceOf: anEntry [
 
 { #category : 'deciding' }
 HTTPCachePolicy >> staleReasonFor: anEntry to: aRequest at: now [
-	"The server failed. Answer the reason why the stored answer can be given all the same, or nil. The limits of the request stay: a client that asked for validation gets the failure."
+	"The server failed. Answer the reason why the stored answer can be given all the same, or nil. The limits of the request stay, unless it says stale-if-error itself: a client that asked for validation gets the failure."
 
-	| staleness allowed requested |
+	| staleness |
 	(self prohibitionOfStale: anEntry) ifNotNil: [ ^ nil ].
 	(anEntry cameAfter: now) ifTrue: [ ^ nil ].
 	staleness := (self remainingLifetimeOf: anEntry at: now) negated.
-	requested := aRequest directives secondsAt: 'stale-if-error' ifAbsent: [ -1 ] ifInvalid: [ -1 ].
-	staleness <= requested ifTrue: [ ^ HTTPCacheReason rule: #staleIfError detail: (self describe: anEntry at: now) ].
+	(self doesErrorAllow: staleness in: aRequest directives) ifTrue: [
+		^ HTTPCacheReason rule: #staleIfError detail: (self describe: anEntry at: now) ].
 	(self objectionOf: aRequest to: anEntry at: now) ifNotNil: [ ^ nil ].
-	allowed := anEntry directives secondsAt: 'stale-if-error' ifAbsent: [ -1 ].
-	staleness <= allowed ifTrue: [ ^ HTTPCacheReason rule: #staleIfError detail: (self describe: anEntry at: now) ].
-	^ staleness <= staleWhenUnreachable ifTrue: [
+	(self doesErrorAllow: staleness in: anEntry directives) ifTrue: [
+		^ HTTPCacheReason rule: #staleIfError detail: (self describe: anEntry at: now) ].
+	^ staleness < staleWhenUnreachable ifTrue: [
 		  HTTPCacheReason rule: #staleWhenUnreachable detail: (self describe: anEntry at: now) ]
 ]
 
@@ -399,8 +405,9 @@ HTTPCachePolicy >> staleWhenUnreachable: seconds [
 
 { #category : 'freshness' }
 HTTPCachePolicy >> staleWhileRevalidateOf: anEntry [
+	"Without the directive, none: -1. An answer whose lifetime is just over is stale by 0."
 
-	^ anEntry directives secondsAt: 'stale-while-revalidate' ifAbsent: [ 0 ]
+	^ anEntry directives secondsAt: 'stale-while-revalidate' ifAbsent: [ -1 ]
 ]
 
 { #category : 'storing' }

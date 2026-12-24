@@ -341,12 +341,12 @@ HTTPCacheClientTest >> testTwoProcessesSendOneRequest [
 	done := Semaphore new.
 	results := OrderedCollection new.
 	self answer: [ :request |
-			gate wait: 5 seconds.
+			gate waitTimeoutSeconds: 5.
 			self text: 'number ' , count printString cacheControl: 'max-age=60' ].
 	2 timesRepeat: [ [ [ results add: (cache newClient get: self url) ] ensure: [ done signal ] ] forkNamed: 'client of a test' ].
 	100 milliSeconds wait.
 	gate signal.
-	2 timesRepeat: [ done wait: 5 seconds ].
+	2 timesRepeat: [ done waitTimeoutSeconds: 5 ].
 	self assert: results asArray equals: #( 'number 1' 'number 1' ).
 	self assert: count equals: 1
 ]

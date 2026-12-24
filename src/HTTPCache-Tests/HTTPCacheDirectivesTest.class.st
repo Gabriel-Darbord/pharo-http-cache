@@ -16,6 +16,19 @@ HTTPCacheDirectivesTest >> seconds: aString [
 ]
 
 { #category : 'tests' }
+HTTPCacheDirectivesTest >> testBrokenQuotesHideNothing [
+
+	| directives |
+	directives := HTTPCacheDirectives fromLines: #( 'x=", no-store, max-age=60' ).
+	self assert: (directives includes: 'no-store').
+	directives := HTTPCacheDirectives fromLines: #( 'x=", no-cache="x-secret", private="x-secret"' ).
+	self assert: (directives fieldNamesAt: 'no-cache') asArray equals: #( 'x-secret' ).
+	self assert: (directives fieldNamesAt: 'private') asArray equals: #( 'x-secret' ).
+	directives := HTTPCacheDirectives fromLines: #( 'private="x-secret' ).
+	self assert: (directives includesUnqualified: 'private')
+]
+
+{ #category : 'tests' }
 HTTPCacheDirectivesTest >> testFieldNames [
 
 	| directives |
@@ -47,4 +60,11 @@ HTTPCacheDirectivesTest >> testSeconds [
 HTTPCacheDirectivesTest >> testUnknownDirectives [
 
 	self assert: (self seconds: 'foo=bar, ,, =3, max-age=7') equals: 7
+]
+
+{ #category : 'tests' }
+HTTPCacheDirectivesTest >> testWhiteSpaceBesideEquals [
+	"It is an error, and a number that cannot be read makes the answer stale."
+
+	#( 'max-age =60' 'max-age= 60' 'max-age = 60' ) do: [ :each | self assert: (self seconds: each) equals: 0 ]
 ]

@@ -18,6 +18,24 @@ Class {
 	#tag : 'Messages'
 }
 
+{ #category : 'parsing' }
+HTTPCacheFields class >> endOfQuotedFrom: start in: aString [
+	"Answer where the quoted string that begins at start ends. When no quote ends it, or when something else than the end of the member comes behind it, answer start."
+
+	| index next |
+	index := start + 1.
+	[ index <= aString size and: [ (aString at: index) ~= $" ] ] whileTrue: [
+			index := index + ((aString at: index) = $\
+				          ifTrue: [ 2 ]
+				          ifFalse: [ 1 ]) ].
+	index > aString size ifTrue: [ ^ start ].
+	next := index + 1.
+	[ next <= aString size and: [ (aString at: next) isSeparator ] ] whileTrue: [ next := next + 1 ].
+	^ (next > aString size or: [ (aString at: next) = $, ])
+		  ifTrue: [ index ]
+		  ifFalse: [ start ]
+]
+
 { #category : 'constants' }
 HTTPCacheFields class >> hopByHopNames [
 
@@ -27,26 +45,21 @@ HTTPCacheFields class >> hopByHopNames [
 
 { #category : 'parsing' }
 HTTPCacheFields class >> splitList: aString [
-	"Answer the members of a list, where a comma inside of a quoted string does not separate."
+	"Answer the members of a list, where a comma inside of a quoted string does not separate. A quote that does not close a member properly is a character like others: it must not hide a no-store or a private that comes after it."
 
-	| members current isQuoted isEscaped |
+	| members start index |
 	members := OrderedCollection new.
-	current := WriteStream on: String new.
-	isQuoted := isEscaped := false.
-	aString do: [ :each |
-			(each = $, and: [ isQuoted not ])
-				ifTrue: [
-						members add: current contents trimBoth.
-						current := WriteStream on: String new ]
-				ifFalse: [
-						current nextPut: each.
-						isEscaped
-							ifTrue: [ isEscaped := false ]
-							ifFalse: [
-									each = $" ifTrue: [ isQuoted := isQuoted not ].
-									isEscaped := isQuoted and: [ each = $\ ] ] ] ].
-	members add: current contents trimBoth.
-	^ members reject: [ :each | each isEmpty ]
+	start := index := 1.
+	[ index <= aString size ] whileTrue: [
+			| each |
+			each := aString at: index.
+			each = $" ifTrue: [ index := self endOfQuotedFrom: index in: aString ].
+			each = $, ifTrue: [
+					members add: (aString copyFrom: start to: index - 1).
+					start := index + 1 ].
+			index := index + 1 ].
+	members add: (aString copyFrom: start to: aString size).
+	^ members collect: [ :each | each trimBoth ] thenReject: [ :each | each isEmpty ]
 ]
 
 { #category : 'instance creation' }

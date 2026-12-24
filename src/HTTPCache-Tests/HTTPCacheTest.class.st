@@ -119,6 +119,18 @@ HTTPCacheTest >> testErrorBehindAnAnswerIsLogged [
 ]
 
 { #category : 'tests' }
+HTTPCacheTest >> testErrorWithoutStaleIfErrorIsGiven [
+	"An answer that is fresh, but too old for the client, is not given in the place of an error when nobody allows it."
+
+	self store: 'one' with: { ('Cache-Control' -> 'max-age=60') }.
+	clock advance: 10.
+	origin answer: 503 fields: #(  ) body: 'down'.
+	self assert: (self getWith: { ('Cache-Control' -> 'max-age=0') }) status equals: 503.
+	origin answer: 503 fields: #(  ) body: 'down'.
+	self assert: (self readWith: { ('Cache-Control' -> 'max-age=0, stale-if-error=5') }) equals: 'one'
+]
+
+{ #category : 'tests' }
 HTTPCacheTest >> testFreshAnswerIsUsed [
 
 	| response |
@@ -191,6 +203,24 @@ HTTPCacheTest >> testHeadRenewsOrRemoves [
 ]
 
 { #category : 'tests' }
+HTTPCacheTest >> testHeadThatIsValidatedRenews [
+
+	self store: 'one' with: {
+			('Cache-Control' -> 'max-age=60').
+			('ETag' -> '"1"') }.
+	clock advance: 60.
+	origin
+		answer: 304
+		fields: {
+				('Cache-Control' -> 'max-age=60').
+				('ETag' -> '"1"') }
+		body: nil.
+	self assert: (self ask: 'HEAD' with: #(  )) status equals: 200.
+	self assert: self read equals: 'one'.
+	self assertAsked: 2
+]
+
+{ #category : 'tests' }
 HTTPCacheTest >> testInvalidateAndRemoveAll [
 
 	self store: 'one' with: { ('Cache-Control' -> 'max-age=60') }.
@@ -222,6 +252,16 @@ HTTPCacheTest >> testLastModifiedIsAsked [
 	origin answer: 304 fields: #(  ) body: nil.
 	self assert: self read equals: 'one'.
 	self assert: (origin requests last fields at: 'If-Modified-Since' ifAbsent: [ nil ]) equals: modified
+]
+
+{ #category : 'tests' }
+HTTPCacheTest >> testMaxStaleWithoutNumber [
+
+	self store: 'one' with: { ('Cache-Control' -> 'max-age=60') }.
+	clock advance: 100000.
+	self assert: (self readWith: { ('Cache-Control' -> 'max-stale') }) equals: 'one'.
+	origin answer: 200 fields: #(  ) body: 'two'.
+	self assert: (self readWith: { ('Cache-Control' -> 'max-stale=60') }) equals: 'two'
 ]
 
 { #category : 'tests' }
@@ -279,6 +319,17 @@ HTTPCacheTest >> testNotModifiedForAnotherContent [
 ]
 
 { #category : 'tests' }
+HTTPCacheTest >> testNotModifiedForTheClientLeavesWhatIsStored [
+	"There is no validator to ask with. The condition of the client is about what the client holds."
+
+	self store: 'one' with: { ('Cache-Control' -> 'max-age=60') }.
+	clock advance: 60.
+	origin answer: 304 fields: #(  ) body: nil.
+	self assert: (self getWith: { ('If-None-Match' -> '*') }) status equals: 304.
+	self assert: (self readWith: { ('Cache-Control' -> 'max-stale=60') }) equals: 'one'
+]
+
+{ #category : 'tests' }
 HTTPCacheTest >> testNotModifiedRenews [
 
 	| response |
@@ -306,6 +357,47 @@ HTTPCacheTest >> testNotModifiedRenews [
 	self assert: self read equals: 'one'.
 	self assertAsked: 2.
 	self assert: cache store entries size equals: 1
+]
+
+{ #category : 'tests' }
+HTTPCacheTest >> testNotModifiedThatNamesAStoredField [
+	"A no-cache that comes with a 304 can name a field that was stored before."
+
+	self store: 'one' with: {
+			('Cache-Control' -> 'max-age=60').
+			('ETag' -> '"1"').
+			('X-Token' -> 'secret') }.
+	clock advance: 60.
+	origin
+		answer: 304
+		fields: {
+				('Cache-Control' -> 'max-age=60, no-cache="x-token"').
+				('ETag' -> '"1"') }
+		body: nil.
+	self read.
+	self deny: (self get fields includes: 'X-Token').
+	self assertAsked: 2
+]
+
+{ #category : 'tests' }
+HTTPCacheTest >> testNotModifiedWithAnotherVary [
+	"What the request that was validated holds for the new names is what chooses the answer from now on."
+
+	self store: 'one' with: {
+			('Cache-Control' -> 'max-age=60').
+			('ETag' -> '"1"') }.
+	clock advance: 60.
+	origin
+		answer: 304
+		fields: {
+				('Cache-Control' -> 'max-age=60').
+				('ETag' -> '"1"').
+				('Vary' -> 'Accept-Language') }
+		body: nil.
+	self assert: (self readWith: { ('Accept-Language' -> 'fr') }) equals: 'one'.
+	origin answer: 200 fields: #(  ) body: 'english'.
+	self assert: (self readWith: { ('Accept-Language' -> 'fr') }) equals: 'one'.
+	self assert: (self readWith: { ('Accept-Language' -> 'en') }) equals: 'english'
 ]
 
 { #category : 'tests' }
@@ -467,6 +559,21 @@ HTTPCacheTest >> testStaleIfError [
 	clock advance: 11.
 	origin fail.
 	self should: [ self get ] raise: ConnectionTimedOut
+]
+
+{ #category : 'tests' }
+HTTPCacheTest >> testStaleOnlyWithTheDirective [
+	"The age is equal to the lifetime: stale by 0 seconds is stale."
+
+	| response |
+	self store: 'one' with: { ('Cache-Control' -> 'max-age=60') }.
+	clock advance: 60.
+	origin answer: 200 fields: #(  ) body: 'two'.
+	response := cache
+		            execute: (HTTPCacheRequest method: 'GET' url: self url)
+		            through: [ :request | origin send: request ]
+		            inBackground: [ :request | self fail ].
+	self assert: (self textOf: response) equals: 'two'
 ]
 
 { #category : 'tests' }

@@ -54,5 +54,5 @@ HTTPCacheFlight >> waitAtMost: aDuration [
 	"Who wakes up wakes the next one."
 
 	isLanded ifTrue: [ ^ self ].
-	(semaphore wait: aDuration) ifFalse: [ semaphore signal ]
+	(semaphore waitTimeoutSeconds: aDuration asSeconds) ifFalse: [ semaphore signal ]
 ]

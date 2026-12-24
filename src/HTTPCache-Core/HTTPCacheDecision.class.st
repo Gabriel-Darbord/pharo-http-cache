@@ -64,6 +64,13 @@ HTTPCacheDecision >> reason: aReason entry: anEntry [
 ]
 
 { #category : 'testing' }
+HTTPCacheDecision >> sendsBehind [
+	"Is the server asked after the answer is given?"
+
+	^ false
+]
+
+{ #category : 'testing' }
 HTTPCacheDecision >> usesStore [
 	"Is the server left alone, at least for this answer?"
 

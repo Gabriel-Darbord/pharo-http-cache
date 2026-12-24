@@ -22,6 +22,12 @@ HTTPCacheUseAndRenew >> executeOn: anExchange [
 	^ anExchange useAndRenew: self
 ]
 
+{ #category : 'testing' }
+HTTPCacheUseAndRenew >> sendsBehind [
+
+	^ true
+]
+
 { #category : 'accessing' }
 HTTPCacheUseAndRenew >> verb [
 

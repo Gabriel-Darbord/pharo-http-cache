@@ -57,6 +57,13 @@ HTTPCacheDirectives >> includes: aName [
 ]
 
 { #category : 'testing' }
+HTTPCacheDirectives >> includesBare: aName [
+	"Is the directive there without any argument?"
+
+	^ (arguments at: aName ifAbsent: [ #(  ) ]) includes: nil
+]
+
+{ #category : 'testing' }
 HTTPCacheDirectives >> includesUnqualified: aName [
 	"Is the directive there without names of fields? Then it speaks of the whole answer."
 
@@ -78,15 +85,19 @@ HTTPCacheDirectives >> isEmpty [
 
 { #category : 'initialization' }
 HTTPCacheDirectives >> readMember: aString [
-	"A name without an argument has the argument nil."
+	"A name without an argument has the argument nil. White space beside the = is not allowed, nor a quote without its other one: the argument is then empty, which is no number and names no field, so that the directive is read in its strictest way."
 
 	| index name argument |
 	index := aString indexOf: $=.
 	name := index = 0
 		        ifTrue: [ aString ]
 		        ifFalse: [ aString first: index - 1 ].
-	argument := index = 0 ifFalse: [ self unquote: (aString allButFirst: index) ].
-	(arguments at: name asLowercase ifAbsentPut: [ OrderedCollection new ]) add: argument
+	index > 0 ifTrue: [
+			argument := aString allButFirst: index.
+			argument := (name trimRight ~= name or: [ argument trimLeft ~= argument ])
+				            ifTrue: [ '' ]
+				            ifFalse: [ self unquote: argument ] ].
+	(arguments at: name trimRight asLowercase ifAbsentPut: [ OrderedCollection new ]) add: argument
 ]
 
 { #category : 'accessing' }
@@ -110,7 +121,9 @@ HTTPCacheDirectives >> secondsAt: aName ifAbsent: absentBlock ifInvalid: invalid
 HTTPCacheDirectives >> unquote: aString [
 
 	| input |
-	(aString size >= 2 and: [ aString first = $" and: [ aString last = $" ] ]) ifFalse: [ ^ aString ].
+	(aString includes: $") ifFalse: [ ^ aString ].
+	(aString first = $" and: [ aString size > 1 and: [ (HTTPCacheFields endOfQuotedFrom: 1 in: aString) = aString size ] ]) ifFalse: [
+		^ '' ].
 	input := (aString copyFrom: 2 to: aString size - 1) readStream.
 	^ String streamContents: [ :output |
 			  [ input atEnd ] whileFalse: [

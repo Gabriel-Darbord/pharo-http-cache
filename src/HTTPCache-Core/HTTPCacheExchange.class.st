@@ -100,8 +100,7 @@ HTTPCacheExchange >> entryFrom: aResponse requestTime: seconds [
 		         yourself.
 	aResponse isPartial ifTrue: [ entry range: (HTTPCacheRange fromContentRange: (fields at: 'Content-Range' ifAbsent: [ '' ])) ].
 	entry
-		selectors: ((cache policy selectingNamesOf: aResponse) sorted collect: [ :each |
-					 HTTPCacheSelector fieldName: each request: request salt: entry id ]);
+		selectors: (self selectorsOf: entry by: (cache policy selectingNamesOf: aResponse));
 		unusableAfter: (cache policy unusableAfter: entry).
 	^ entry
 ]
@@ -149,10 +148,10 @@ HTTPCacheExchange >> follow: aDecision [
 
 { #category : 'private - fetching' }
 HTTPCacheExchange >> forgetOutdated: anEntry after: aResponse [
-	"The server gave something else in the place of a stored answer. An answer that says no more than 'not now' or 'not you' leaves it."
+	"The server gave something else in the place of a stored answer. An answer that says no more than ''not now'' or ''not you'' leaves it, and so does a 304 to the condition of the client, which is about what the client holds."
 
 	anEntry ifNil: [ ^ self ].
-	request isGet ifFalse: [ ^ self ].
+	(request isGet not or: [ aResponse isNotModified ]) ifTrue: [ ^ self ].
 	(aResponse isNonError or: [ #( 404 410 ) includes: aResponse status ]) ifTrue: [ cache store remove: anEntry ]
 ]
 
@@ -349,16 +348,20 @@ HTTPCacheExchange >> refuse: aDecision [
 
 { #category : 'private - fetching' }
 HTTPCacheExchange >> renew: anEntry with: aResponse requestTime: seconds [
+	"The server says that this request would have been given the stored content. A 304 can bring another Vary, so what the request holds for the fields that it names is what chose the content now. It can also bring a no-cache or a private that names a field that is already stored."
 
 	| renewed |
 	renewed := anEntry renewedBy: (cache policy storableFieldsOf: aResponse) requestTime: seconds responseTime: cache now.
-	renewed unusableAfter: (cache policy unusableAfter: renewed).
+	renewed fields removeAll: (cache policy unstorableNamesIn: renewed directives).
+	renewed
+		selectors: (self selectorsOf: renewed by: (cache policy selectingNamesOf: renewed));
+		unusableAfter: (cache policy unusableAfter: renewed).
 	^ renewed
 ]
 
 { #category : 'private - fetching' }
 HTTPCacheExchange >> renew: anEntry with: aResponse ticket: aTicket requestTime: seconds [
-	"RFC 9111 section 4.3.4. A 304 that speaks of another content than the stored one says nothing about it: then the request is sent again as the client made it."
+	"RFC 9111 section 4.3.4. A 304 that speaks of another content than the stored one says nothing about it: then the request is sent again as the client made it. A 304 to HEAD renews the stored answer to GET."
 
 	| renewed verdict |
 	aResponse close.
@@ -367,7 +370,7 @@ HTTPCacheExchange >> renew: anEntry with: aResponse ticket: aTicket requestTime:
 			^ self keep: (self send: request) ticket: aTicket requestTime: cache now ].
 	renewed := self renew: anEntry with: aResponse requestTime: seconds.
 	event note: (HTTPCacheReason rule: #validated).
-	verdict := cache policy verdictOn: renewed to: request.
+	verdict := cache policy verdictOn: renewed to: request asGet.
 	event verdict: verdict.
 	verdict isStorable
 		ifTrue: [ cache store replace: anEntry by: renewed ]
@@ -382,7 +385,7 @@ HTTPCacheExchange >> renewFromHead: anEntry with: aResponse requestTime: seconds
 	| renewed |
 	renewed := self renew: anEntry with: aResponse requestTime: seconds.
 	event note: (HTTPCacheReason rule: #freshenedByHead).
-	(cache policy verdictOn: renewed to: (HTTPCacheRequest method: 'GET' url: request url fields: request fields)) isStorable
+	(cache policy verdictOn: renewed to: request asGet) isStorable
 		ifTrue: [ cache store replace: anEntry by: renewed ]
 		ifFalse: [ cache store remove: anEntry ]
 ]
@@ -405,6 +408,12 @@ HTTPCacheExchange >> run [
 	request isAnswerableFromStore ifFalse: [ ^ self writeThrough ].
 	request hasContent ifTrue: [ ^ self pass: 'bypass' rule: #requestWithContent ].
 	^ self lookUpOrFetch
+]
+
+{ #category : 'private - fetching' }
+HTTPCacheExchange >> selectorsOf: anEntry by: someNames [
+
+	^ someNames sorted collect: [ :each | HTTPCacheSelector fieldName: each request: request salt: anEntry id ]
 ]
 
 { #category : 'private - running' }

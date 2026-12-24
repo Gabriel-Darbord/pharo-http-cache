@@ -25,10 +25,10 @@ BaselineOfHTTPCache >> baseline: spec [
 				package: 'HTTPCache-Proxy' with: [ spec requires: #( 'HTTPCache-Core' ) ];
 				package: 'HTTPCache-Inspector' with: [ spec requires: #( 'HTTPCache-Core' ) ];
 				package: 'HTTPCache-Tests' with: [ spec requires: #( 'HTTPCache-Proxy' 'HTTPCache-Inspector' ) ];
-				package: 'HTTPCache-Checks' with: [ spec requires: #( 'HTTPCache-Proxy' ) ];
+				package: 'HTTPCache-Checks' with: [ spec requires: #( 'HTTPCache-Tests' ) ];
 				group: 'core' with: #( 'HTTPCache-Core' );
 				group: 'default' with: #( 'HTTPCache-Core' 'HTTPCache-Proxy' 'HTTPCache-Inspector' );
 				group: 'tests' with: #( 'default' 'HTTPCache-Tests' );
-				group: 'checks' with: #( 'default' 'HTTPCache-Checks' );
+				group: 'checks' with: #( 'tests' 'HTTPCache-Checks' );
 				group: 'all' with: #( 'default' 'tests' 'checks' ) ]
 ]

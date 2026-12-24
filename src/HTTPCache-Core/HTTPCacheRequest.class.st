@@ -63,6 +63,15 @@ HTTPCacheRequest class >> normalize: aString [
 				  nextPutAll: path ]
 ]
 
+{ #category : 'converting' }
+HTTPCacheRequest >> asGet [
+	"Answer the request that would bring the content too. What the server says about it holds for a stored answer to GET."
+
+	^ self copy
+		  method: 'GET';
+		  yourself
+]
+
 { #category : 'accessing' }
 HTTPCacheRequest >> directives [
 
