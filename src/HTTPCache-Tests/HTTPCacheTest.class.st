@@ -131,6 +131,20 @@ HTTPCacheTest >> testFreshAnswerIsUsed [
 	self assertAsked: 1
 ]
 
+{ #category : 'tests - storing' }
+HTTPCacheTest >> testGetWithContentIsNotKept [
+	"Some servers search with it, so the address alone does not say what the answer is for."
+
+	self store: 'all' with: { ('Cache-Control' -> 'max-age=60') }.
+	origin answer: 200 fields: { ('Cache-Control' -> 'max-age=60') } body: 'some'.
+	self
+		assert: (self execute: ((HTTPCacheRequest method: 'GET' url: self url)
+					  body: (HTTPCacheBytesBody on: #[ 1 2 ]);
+					  yourself)) contents asString
+		equals: 'some'.
+	self assert: self read equals: 'all'
+]
+
 { #category : 'tests' }
 HTTPCacheTest >> testGuessedFreshness [
 	"A tenth of the time since it changed."

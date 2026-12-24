@@ -56,14 +56,7 @@ HTTPCacheFileContent >> block: anInteger from: aStream [
 	aStream position: start.
 	block := aStream next: (size - start min: self class blockSize).
 	(self class checksumOf: block) = (checksums at: anInteger + 1) ifTrue: [ ^ block ].
-	self broken.
-	^ HTTPCacheIncomplete signal: 'The file is not what was written'
-]
-
-{ #category : 'reading' }
-HTTPCacheFileContent >> broken [
-
-	brokenAction ifNotNil: [ brokenAction value ]
+	^ self lost: 'The file is not what was written'
 ]
 
 { #category : 'accessing' }
@@ -96,7 +89,7 @@ HTTPCacheFileContent >> isInline [
 { #category : 'private' }
 HTTPCacheFileContent >> lost: aString [
 
-	self broken.
+	brokenAction ifNotNil: [ brokenAction value ].
 	^ HTTPCacheLostContent signal: aString
 ]
 
@@ -109,7 +102,7 @@ HTTPCacheFileContent >> name [
 
 { #category : 'opening' }
 HTTPCacheFileContent >> openFrom: firstIndex to: lastIndex [
-	"The first block is read now. So a file that is gone or broken is an HTTPCacheLostContent before anything is given of it."
+	"The first block is read now. So a file that is gone or broken is mostly noticed before anything is given of it."
 
 	| stream body |
 	stream := (folder openForRead: name) ifNil: [ ^ self lost: 'The file is not there' ].
@@ -118,11 +111,7 @@ HTTPCacheFileContent >> openFrom: firstIndex to: lastIndex [
 		        stream: stream
 		        from: firstIndex
 		        to: lastIndex.
-	^ [ body openFirstBlock ]
-		  on: HTTPCacheIncomplete
-		  do: [ :error |
-				  body close.
-				  self lost: error messageText ]
+	^ [ body openFirstBlock ] ifCurtailed: [ body close ]
 ]
 
 { #category : 'accessing' }

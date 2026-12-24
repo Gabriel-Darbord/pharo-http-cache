@@ -111,6 +111,15 @@ HTTPCache >> execute: aRequest through: aBlock inBackground: anotherBlock [
 	^ self execute: aRequest on: (HTTPCacheNetwork foreground: aBlock background: anotherBlock)
 ]
 
+{ #category : 'answering' }
+HTTPCache >> executeZinc: aZnRequest through: aBlock [
+	"For a client that speaks with the messages of Zinc and is no ZnClient. The block is given a ZnRequest, sends it, and answers a ZnResponse. So do I.
+
+	cache executeZinc: aZnRequest through: [ :request | anH2Client execute: request ]"
+
+	^ (HTTPCacheZincCall on: aZnRequest) executeWith: self through: aBlock
+]
+
 { #category : 'seeing' }
 HTTPCache >> explain: aUrl [
 	"Answer the text of what I would do with a plain GET now, and of what is stored for the address."
@@ -133,6 +142,16 @@ HTTPCache >> explain: aUrl [
 HTTPCache >> flights [
 
 	^ flights
+]
+
+{ #category : 'answering' }
+HTTPCache >> get: aUrl [
+	"Answer the contents of an address, as ZnClient does: a string for a text, else bytes. A status that is no success is an error. For all else, use newClient."
+
+	^ self newClient
+		  beOneShot;
+		  enforceHttpSuccess: true;
+		  get: aUrl
 ]
 
 { #category : 'initialization' }
@@ -196,6 +215,13 @@ HTTPCache >> name [
 HTTPCache >> name: aToken [
 
 	name := aToken
+]
+
+{ #category : 'answering' }
+HTTPCache >> newClient [
+	"Answer a ZnClient whose requests go through me."
+
+	^ HTTPCacheClient on: self
 ]
 
 { #category : 'accessing' }

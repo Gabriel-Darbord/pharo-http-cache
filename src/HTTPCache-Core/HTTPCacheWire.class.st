@@ -12,7 +12,8 @@ Class {
 	#superclass : 'Object',
 	#instVars : [
 		'stream',
-		'isOldPeer'
+		'isOldPeer',
+		'keepsConnection'
 	],
 	#category : 'HTTPCache-Core-Wire',
 	#package : 'HTTPCache-Core',
@@ -23,6 +24,24 @@ Class {
 HTTPCacheWire class >> on: aBinaryStream [
 
 	^ self new on: aBinaryStream
+]
+
+{ #category : 'private - writing' }
+HTTPCacheWire >> addProxyAuthorizationFor: aRequest to: someFields [
+
+	(self goesThroughProxy: aRequest) ifFalse: [ ^ self ].
+	(ZnNetworkingUtils proxyAuthorizationHeaderValueToUrl: aRequest url asZnUrl) ifNotNil: [ :value |
+		someFields at: 'Proxy-Authorization' put: value ]
+]
+
+{ #category : 'testing' }
+HTTPCacheWire >> allowsAnotherAfter: aResponse [
+	"RFC 9112 section 9.3. A body without a size ends when the connection does."
+
+	isOldPeer ifTrue: [ ^ false ].
+	(aResponse fields includesMember: 'close' at: 'Connection') ifTrue: [ ^ false ].
+	^ aResponse body isNil or: [
+		  (aResponse fields includes: 'Content-Length') or: [ aResponse fields includesMember: 'chunked' at: 'Transfer-Encoding' ] ]
 ]
 
 { #category : 'private - reading' }
@@ -42,10 +61,31 @@ HTTPCacheWire >> bodyWith: someFields untilClose: aBoolean [
 ]
 
 { #category : 'testing' }
+HTTPCacheWire >> goesThroughProxy: aRequest [
+
+	ZnNetworkingUtils default isProxySet ifFalse: [ ^ false ].
+	^ (aRequest url beginsWith: 'http:') and: [ ZnNetworkingUtils shouldProxyUrl: aRequest url asZnUrl ]
+]
+
+{ #category : 'testing' }
 HTTPCacheWire >> isOldPeer [
 	"Was the last request of HTTP/1.0? Then the peer does not know the chunked coding, and the connection closes after the answer."
 
 	^ isOldPeer
+]
+
+{ #category : 'accessing' }
+HTTPCacheWire >> keepsConnection [
+	"May another request follow on this connection, once the body of the answer was read?"
+
+	^ keepsConnection
+]
+
+{ #category : 'accessing' }
+HTTPCacheWire >> keepsConnection: aBoolean [
+	"Before a request: say whether the connection should stay open after the answer."
+
+	keepsConnection := aBoolean
 ]
 
 { #category : 'private - reading' }
@@ -72,7 +112,8 @@ HTTPCacheWire >> nextLine [
 HTTPCacheWire >> on: aBinaryStream [
 
 	stream := aBinaryStream.
-	isOldPeer := false
+	isOldPeer := false.
+	keepsConnection := false
 ]
 
 { #category : 'private - writing' }
@@ -126,17 +167,19 @@ HTTPCacheWire >> readRequestFor: anOrigin [
 { #category : 'reading' }
 HTTPCacheWire >> readResponseHead [
 
-	| line parts |
+	| line parts response |
 	line := self nextLine ifNil: [ ConnectionClosed signal: 'The server closed the connection without an answer' ].
 	(line beginsWith: 'HTTP/') ifFalse: [ ZnParseError signal: 'No status line' ].
 	parts := line substrings: ' '.
 	(parts size >= 2 and: [ parts second size = 3 and: [ HTTPCacheDirectives isNumber: parts second ] ]) ifFalse: [
 		ZnParseError signal: 'No status in the status line' ].
-	^ HTTPCacheResponse new
-		  status: parts second asInteger;
-		  reason: (' ' join: (parts allButFirst: 2));
-		  fields: self readFields;
-		  yourself
+	isOldPeer := parts first = 'HTTP/1.0'.
+	response := HTTPCacheResponse new.
+	response
+		status: parts second asInteger;
+		reason: (' ' join: (parts allButFirst: 2));
+		fields: self readFields.
+	^ response
 ]
 
 { #category : 'reading' }
@@ -147,7 +190,17 @@ HTTPCacheWire >> readResponseTo: aRequest [
 	[ (response := self readResponseHead) isInterim and: [ response status ~= 101 ] ] whileTrue: [
 		aRequest interimHandler value: response ].
 	(aRequest isHead or: [ response neverHasBody ]) ifFalse: [ response body: (self bodyWith: response fields untilClose: true) ].
+	keepsConnection := keepsConnection and: [ self allowsAnotherAfter: response ].
 	^ response
+]
+
+{ #category : 'private - writing' }
+HTTPCacheWire >> targetOf: aRequest [
+	"A proxy that the settings of the image name wants the whole address, unless the way goes through a tunnel."
+
+	^ (self goesThroughProxy: aRequest)
+		  ifTrue: [ aRequest url ]
+		  ifFalse: [ aRequest path ]
 ]
 
 { #category : 'private - writing' }
@@ -198,14 +251,19 @@ HTTPCacheWire >> writeHead: someFields [
 ]
 
 { #category : 'writing' }
-HTTPCacheWire >> writeInterim: aResponse [
+HTTPCacheWire >> writeHeadOf: aResponse fields: someFields [
 
-	isOldPeer ifTrue: [ ^ self ].
 	self putLine: {
 			'HTTP/1.1'.
 			aResponse status printString.
 			aResponse reason }.
-	self writeHead: aResponse fields
+	self writeHead: someFields
+]
+
+{ #category : 'writing' }
+HTTPCacheWire >> writeInterim: aResponse [
+
+	isOldPeer ifFalse: [ self writeHeadOf: aResponse fields: aResponse fields ]
 ]
 
 { #category : 'writing' }
@@ -216,10 +274,11 @@ HTTPCacheWire >> writeRequest: aRequest [
 	fields := aRequest fields withoutHopByHop.
 	self putLine: {
 			aRequest method.
-			aRequest path.
+			(self targetOf: aRequest).
 			'HTTP/1.1' }.
 	fields at: 'Host' put: (aRequest origin copyAfter: $/) allButFirst.
-	fields at: 'Connection' put: 'close'.
+	keepsConnection ifFalse: [ fields at: 'Connection' put: 'close' ].
+	self addProxyAuthorizationFor: aRequest to: fields.
 	self writeFields: fields body: aRequest body
 ]
 

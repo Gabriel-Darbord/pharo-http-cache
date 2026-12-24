@@ -85,6 +85,7 @@ HTTPCacheRule class >> ownRules [
 	     #( #statusForItsRequest 'this cache' 'A 304, 412 or 416 answers a condition or a range of its own request, so it is not kept for others.' )
 	     #( #clockWentBack 'this cache' 'An answer that came later than now has no age that can be trusted, so it is validated.' )
 	     #( #contentLost 'this cache' 'When the stored content is gone or is not what was written, the request is sent again.' )
+	     #( #requestWithContent 'this cache' 'RFC 9110 section 9.3.1 gives no meaning to the content of a GET, but some servers do. Such a request is forwarded, and nothing is kept.' )
 	     #( #disabled 'this cache' 'The cache is switched off: every request is forwarded and nothing is kept.' ) )
 ]
 

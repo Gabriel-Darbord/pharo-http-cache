@@ -44,7 +44,7 @@ HTTPCacheServerTestCase >> setUp [
 HTTPCacheServerTestCase >> startServer [
 
 	| new |
-	new := ZnMultiThreadedServer on: self freePort.
+	new := ZnManagingMultiThreadedServer on: self freePort.
 	new
 		bindingAddress: NetNameResolver loopBackAddress;
 		onRequestRespond: [ :request |

@@ -402,8 +402,9 @@ HTTPCacheExchange >> renewInBackground: aDecision [
 HTTPCacheExchange >> run [
 
 	cache isEnabled ifFalse: [ ^ self pass: 'bypass' rule: #disabled ].
-	request isAnswerableFromStore ifTrue: [ ^ self lookUpOrFetch ].
-	^ self writeThrough
+	request isAnswerableFromStore ifFalse: [ ^ self writeThrough ].
+	request hasContent ifTrue: [ ^ self pass: 'bypass' rule: #requestWithContent ].
+	^ self lookUpOrFetch
 ]
 
 { #category : 'private - running' }

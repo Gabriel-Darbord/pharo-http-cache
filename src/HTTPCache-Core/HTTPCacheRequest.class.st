@@ -37,7 +37,7 @@ HTTPCacheRequest class >> method: aMethod url: aString fields: someFields [
 
 { #category : 'converting' }
 HTTPCacheRequest class >> normalize: aString [
-	"Answer the address without what does not change its meaning: the case of scheme and host, the default port, an empty path, the fragment (RFC 9110 section 4.2.3)."
+	"Answer the address without what does not change its meaning: the case of scheme and host, the default port, an empty path, the fragment (RFC 9110 section 4.2.3). A user name and a password go too: they must not be stored."
 
 	| text schemeEnd scheme pathStart authority path defaultPort |
 	text := aString copyUpTo: $#.
@@ -48,6 +48,7 @@ HTTPCacheRequest class >> normalize: aString [
 	pathStart := text findFirst: [ :each | each = $/ or: [ each = $? ] ].
 	pathStart = 0 ifTrue: [ pathStart := text size + 1 ].
 	authority := (text first: pathStart - 1) asLowercase.
+	(authority includes: $@) ifTrue: [ authority := authority copyAfterLast: $@ ].
 	path := text copyFrom: pathStart to: text size.
 	(path beginsWith: '/') ifFalse: [ path := '/' , path ].
 	defaultPort := scheme = 'https'
@@ -66,6 +67,12 @@ HTTPCacheRequest class >> normalize: aString [
 HTTPCacheRequest >> directives [
 
 	^ directives ifNil: [ directives := HTTPCacheDirectives fromLines: (fields linesAt: 'Cache-Control') ]
+]
+
+{ #category : 'testing' }
+HTTPCacheRequest >> hasContent [
+
+	^ body isNotNil and: [ body isExhausted not ]
 ]
 
 { #category : 'testing' }
