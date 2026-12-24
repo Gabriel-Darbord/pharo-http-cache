@@ -1,0 +1,240 @@
+"
+I read and write HTTP/1.1 messages on a binary stream, such as a socket stream.
+
+	wire := HTTPCacheWire on: aSocketStream.
+	wire writeRequest: aRequest.
+	response := wire readResponseTo: aRequest
+
+Zinc has classes for this. A cache needs four things that they do not give: the bytes of the content as they came, with their content coding; an error when a connection closes too early; interim answers; methods and statuses that nobody registered.
+"
+Class {
+	#name : 'HTTPCacheWire',
+	#superclass : 'Object',
+	#instVars : [
+		'stream',
+		'isOldPeer'
+	],
+	#category : 'HTTPCache-Core-Wire',
+	#package : 'HTTPCache-Core',
+	#tag : 'Wire'
+}
+
+{ #category : 'instance creation' }
+HTTPCacheWire class >> on: aBinaryStream [
+
+	^ self new on: aBinaryStream
+]
+
+{ #category : 'private - reading' }
+HTTPCacheWire >> bodyWith: someFields untilClose: aBoolean [
+	"RFC 9112 section 6.3."
+
+	| lengths |
+	(someFields includes: 'Transfer-Encoding') ifTrue: [
+			((someFields membersAt: 'Transfer-Encoding') last sameAs: 'chunked') ifTrue: [ ^ HTTPCacheChunkedBody on: stream ].
+			aBoolean ifTrue: [ ^ HTTPCacheUntilCloseBody on: stream ].
+			ZnParseError signal: 'The transfer coding of a request does not end with chunked' ].
+	lengths := (someFields membersAt: 'Content-Length') asSet.
+	lengths ifEmpty: [ ^ aBoolean ifTrue: [ HTTPCacheUntilCloseBody on: stream ] ].
+	(lengths size = 1 and: [ HTTPCacheDirectives isNumber: lengths anyOne ]) ifFalse: [
+		ZnParseError signal: 'Content-Length is no number' ].
+	^ HTTPCacheLengthBody on: stream size: lengths anyOne asInteger
+]
+
+{ #category : 'testing' }
+HTTPCacheWire >> isOldPeer [
+	"Was the last request of HTTP/1.0? Then the peer does not know the chunked coding, and the connection closes after the answer."
+
+	^ isOldPeer
+]
+
+{ #category : 'private - reading' }
+HTTPCacheWire >> lineLimit [
+
+	^ 65536
+]
+
+{ #category : 'private - reading' }
+HTTPCacheWire >> nextLine [
+	"Answer the next line, each byte as the character of the same number, or nil when the stream is at its end."
+
+	| line byte |
+	byte := stream next ifNil: [ ^ nil ].
+	line := WriteStream on: (String new: 80).
+	[ byte = 10 ] whileFalse: [
+			line position > self lineLimit ifTrue: [ ZnParseError signal: 'A line is too long' ].
+			line nextPut: (Character value: byte).
+			byte := stream next ifNil: [ ConnectionClosed signal: 'The connection closed inside of a line' ] ].
+	^ line contents withoutSuffix: String cr
+]
+
+{ #category : 'initialization' }
+HTTPCacheWire >> on: aBinaryStream [
+
+	stream := aBinaryStream.
+	isOldPeer := false
+]
+
+{ #category : 'private - writing' }
+HTTPCacheWire >> putLine: someStrings [
+
+	| line |
+	line := ((' ' join: someStrings) , String crlf) asByteArray.
+	stream next: line size putAll: line startingAt: 1
+]
+
+{ #category : 'private - reading' }
+HTTPCacheWire >> readFields [
+	"A line that starts with a space goes on with the one before."
+
+	| fields line name value |
+	fields := HTTPCacheFields new.
+	[
+		line := self nextLine ifNil: [ ConnectionClosed signal: 'The connection closed inside of a header section' ].
+		line isEmpty ] whileFalse: [
+			(line first isSeparator and: [ name isNotNil ])
+				ifTrue: [ value := value , ' ' , line trimBoth ]
+				ifFalse: [
+						name ifNotNil: [ fields add: name value: value ].
+						(line includes: $:) ifFalse: [ ZnParseError signal: 'A field has no colon' ].
+						name := (line copyUpTo: $:) trimBoth.
+						value := (line copyAfter: $:) trimBoth ] ].
+	name ifNotNil: [ fields add: name value: value ].
+	^ fields
+]
+
+{ #category : 'reading' }
+HTTPCacheWire >> readRequestFor: anOrigin [
+	"Answer the next request, or nil when the client closed the connection. The origin, such as 'http://localhost:8080', stands before its path."
+
+	| line parts request target |
+	line := self nextLine ifNil: [ ^ nil ].
+	parts := line substrings: ' '.
+	(parts size = 3 and: [ parts third beginsWith: 'HTTP/' ]) ifFalse: [ ZnParseError signal: 'No request line' ].
+	isOldPeer := parts third = 'HTTP/1.0'.
+	target := parts second.
+	(target beginsWith: '/') ifFalse: [
+			request := HTTPCacheRequest method: parts first url: target.
+			target := (target includesSubstring: '://')
+				          ifTrue: [ request path ]
+				          ifFalse: [ '/' , target ] ].
+	request := HTTPCacheRequest method: parts first url: anOrigin , target fields: self readFields.
+	request body: (self bodyWith: request fields untilClose: false).
+	^ request
+]
+
+{ #category : 'reading' }
+HTTPCacheWire >> readResponseHead [
+
+	| line parts |
+	line := self nextLine ifNil: [ ConnectionClosed signal: 'The server closed the connection without an answer' ].
+	(line beginsWith: 'HTTP/') ifFalse: [ ZnParseError signal: 'No status line' ].
+	parts := line substrings: ' '.
+	(parts size >= 2 and: [ parts second size = 3 and: [ HTTPCacheDirectives isNumber: parts second ] ]) ifFalse: [
+		ZnParseError signal: 'No status in the status line' ].
+	^ HTTPCacheResponse new
+		  status: parts second asInteger;
+		  reason: (' ' join: (parts allButFirst: 2));
+		  fields: self readFields;
+		  yourself
+]
+
+{ #category : 'reading' }
+HTTPCacheWire >> readResponseTo: aRequest [
+	"Answer the final answer. Its body reads from my stream. The interim ones before it go to the handler of the request."
+
+	| response |
+	[ (response := self readResponseHead) isInterim and: [ response status ~= 101 ] ] whileTrue: [
+		aRequest interimHandler value: response ].
+	(aRequest isHead or: [ response neverHasBody ]) ifFalse: [ response body: (self bodyWith: response fields untilClose: true) ].
+	^ response
+]
+
+{ #category : 'private - writing' }
+HTTPCacheWire >> writeChunks: aBody [
+
+	| block read |
+	block := ByteArray new: 65536.
+	[ (read := aBody readAvailableInto: block startingAt: 1 count: block size) > 0 ] whileTrue: [
+			self putLine: { (read printStringBase: 16) }.
+			stream next: read putAll: block startingAt: 1.
+			self putLine: #(  ).
+			stream flush ].
+	self
+		putLine: #( '0' );
+		putLine: #(  ).
+	stream flush
+]
+
+{ #category : 'private - writing' }
+HTTPCacheWire >> writeFields: someFields body: aBody [
+	"A body whose size is not known goes with the chunked coding."
+
+	aBody ifNil: [ ^ self writeHead: someFields ].
+	aBody size ifNotNil: [ :size |
+			someFields at: 'Content-Length' put: size printString.
+			self writeHead: someFields.
+			aBody writeOn: stream.
+			^ stream flush ].
+	someFields remove: 'Content-Length'.
+	isOldPeer ifTrue: [
+			self writeHead: someFields.
+			aBody writeOn: stream.
+			^ stream flush ].
+	someFields at: 'Transfer-Encoding' put: 'chunked'.
+	self writeHead: someFields.
+	self writeChunks: aBody
+]
+
+{ #category : 'private - writing' }
+HTTPCacheWire >> writeHead: someFields [
+
+	someFields namesAndValuesDo: [ :name :value |
+			self putLine: {
+					(name , ':').
+					value } ].
+	self putLine: #(  ).
+	stream flush
+]
+
+{ #category : 'writing' }
+HTTPCacheWire >> writeInterim: aResponse [
+
+	isOldPeer ifTrue: [ ^ self ].
+	self putLine: {
+			'HTTP/1.1'.
+			aResponse status printString.
+			aResponse reason }.
+	self writeHead: aResponse fields
+]
+
+{ #category : 'writing' }
+HTTPCacheWire >> writeRequest: aRequest [
+	"Fields that speak of one connection are not passed on."
+
+	| fields |
+	fields := aRequest fields withoutHopByHop.
+	self putLine: {
+			aRequest method.
+			aRequest path.
+			'HTTP/1.1' }.
+	fields at: 'Host' put: (aRequest origin copyAfter: $/) allButFirst.
+	fields at: 'Connection' put: 'close'.
+	self writeFields: fields body: aRequest body
+]
+
+{ #category : 'writing' }
+HTTPCacheWire >> writeResponse: aResponse to: aRequest [
+
+	| fields |
+	fields := aResponse fields withoutHopByHop.
+	self putLine: {
+			'HTTP/1.1'.
+			aResponse status printString.
+			aResponse reason }.
+	(aRequest isHead or: [ aResponse neverHasBody ]) ifTrue: [
+			aResponse body ifNotNil: [ :body | body drain ].
+			^ self writeHead: fields ].
+	aResponse body ifNil: [ fields at: 'Content-Length' put: '0' ].
+	self writeFields: fields body: aResponse body
+]
