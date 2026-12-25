@@ -10,10 +10,12 @@ I am a cache in front of a server: a server of my own, that answers from the cac
 My cache is shared: nothing that is marked private or that was asked for with Authorization is kept, unless the origin allows it. It is in memory, unless I am given another: see cache:.
 
 I pass on any method and any status, and the bytes as they came. Each request to the origin has its own connection. I speak HTTP/1.1, without TLS.
+
+I take as many connections at the same time as Zinc allows, 32, and answer 503 to one more. Each client can need a second socket, to the origin, and a socket needs three of the 256 semaphores that the VM has for them at the start. Who raises maximumNumberOfConcurrentConnections: raises that number too, with Smalltalk vm maxExternalSemaphoresSilently:, or the image ends when they are used up.
 "
 Class {
 	#name : 'HTTPCacheProxy',
-	#superclass : 'ZnMultiThreadedServer',
+	#superclass : 'ZnManagingMultiThreadedServer',
 	#instVars : [
 		'cache',
 		'originUrl',

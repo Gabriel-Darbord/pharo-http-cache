@@ -87,7 +87,7 @@ HTTPCacheClient >> cache: aCache [
 HTTPCacheClient >> close [
 
 	| stream |
-	super close.
+	self closeConnection.
 	stream := answerStream.
 	answerStream := nil.
 	stream ifNotNil: [ stream close ]
@@ -95,10 +95,12 @@ HTTPCacheClient >> close [
 
 { #category : 'private protocol' }
 HTTPCacheClient >> closeConnection [
-	"What the reader of the last answer did not take yet stays."
+	"What the reader of the last answer did not take yet stays. To close sends what still waits, which fails when the server has gone: nobody needs it then."
 
 	isReceiving := false.
-	super close
+	[ super close ]
+		on: NetworkError
+		do: [ :error | connection := nil ]
 ]
 
 { #category : 'accessing' }

@@ -16,6 +16,7 @@ const [folder, base, kind, output, ...names] = process.argv.slice(2)
 const load = file => import(pathToFileURL(path.resolve(folder, file)))
 const { default: suites } = await load('tests/index.mjs')
 const { runTests, getResults, getTraces } = await load('test-engine/client/runner.mjs')
+const { fetch } = await load('node_modules/undici/index.js')
 const { serializeResults } = await load('test-engine/lib/results.mjs')
 
 const wanted = suites.map(suite => ({
@@ -25,6 +26,9 @@ const wanted = suites.map(suite => ({
     .filter(test => kind === 'shared' || !test.browser_skip)
     .map(test => ({ ...test, browser_only: kind === 'shared' && test.browser_only, dump: names.length > 0 }))
 }))
+// The tests of interim answers give an agent of the installed undici to fetch. The fetch of Node
+// is an undici of another version, which can wait forever with that agent.
+globalThis.fetch = fetch
 await runTests(wanted, false, base)
 fs.writeFileSync(output, serializeResults(getResults(), getTraces()))
 if (names.length > 0) for (const name of names) console.log(name, JSON.stringify(getResults()[name]))

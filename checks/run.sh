@@ -69,7 +69,7 @@ end_all() {
 	pids=''
 }
 
-# Runs a command for at most so many seconds, and shows what it says.
+# Runs a command for at most so many seconds, and shows what it says: as an error when it fails.
 within() {
 	local seconds=$1 pid
 	shift
@@ -81,12 +81,12 @@ within() {
 		sleep 0.2
 	done
 	if kill -0 "$pid" 2>/dev/null; then
-		cat "$work/command.log"
+		cat "$work/command.log" >&2
 		echo "Stopped after $seconds seconds: $*" >&2
 		return 1
 	fi
 	if ! wait "$pid"; then
-		cat "$work/command.log"
+		cat "$work/command.log" >&2
 		echo "Failed: $*" >&2
 		return 1
 	fi

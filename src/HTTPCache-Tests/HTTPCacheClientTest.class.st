@@ -125,6 +125,14 @@ HTTPCacheClientTest >> testBrokenBodyIsFetchedAgain [
 ]
 
 { #category : 'tests' }
+HTTPCacheClientTest >> testCloseOfADeadConnection [
+
+	client instVarNamed: #connection put: HTTPCacheDeadStream new.
+	client close.
+	self deny: client isConnected
+]
+
+{ #category : 'tests' }
 HTTPCacheClientTest >> testCodingIsStoredAndDecoded [
 
 	| text |

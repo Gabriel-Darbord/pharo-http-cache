@@ -82,6 +82,18 @@ HTTPCacheProxyTest >> testLargeBodyIsPassedOn [
 ]
 
 { #category : 'tests' }
+HTTPCacheProxyTest >> testOneConnectionTooManyIsRefused [
+
+	| client |
+	proxy maximumNumberOfConcurrentConnections: 1.
+	client := ZnClient new.
+	[
+		client get: (self urlOf: proxy).
+		self assert: (self get: #(  )) code equals: 503.
+		self assert: (client get: (self urlOf: proxy)) equals: 'number 1' ] ensure: [ client close ]
+]
+
+{ #category : 'tests' }
 HTTPCacheProxyTest >> testPrivateAnswerIsNotShared [
 
 	self answer: [ :request | self text: 'number ' , count printString cacheControl: 'private, max-age=60' ].

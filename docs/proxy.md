@@ -50,6 +50,18 @@ It passes on any method, any status and the bytes as they came, interim answers 
 included. It adds `Age` and `Cache-Status` to an answer, and `Via` to a request. When the origin
 cannot be reached, the client gets 502, or an old answer if that is allowed.
 
+## How many clients
+
+It takes 32 connections at the same time, as Zinc does by default, and answers 503 to one more.
+For more clients, raise two numbers before the start. The second is the number of semaphores that
+the VM has for sockets: a socket needs three, and each client can need a second socket, to the
+origin. When they are used up, the image ends.
+
+```smalltalk
+proxy maximumNumberOfConcurrentConnections: 100.
+Smalltalk vm maxExternalSemaphoresSilently: 1024
+```
+
 ## What it does not do
 
 It has one origin, speaks HTTP/1.1 without TLS, and opens a connection to the origin for each
