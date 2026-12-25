@@ -13,6 +13,27 @@ Class {
 }
 
 { #category : 'running' }
+HTTPCacheProxyTest >> assert: aLine isPassedOnAs: anotherLine [
+	"Compare the request line that a client sends with the one that the origin gets."
+
+	| came |
+	self putBehindProxy: [ :stream |
+			came := (stream upTo: 10) asString withoutSuffix: String cr.
+			[ (stream upTo: 10) size > 1 ] whileTrue.
+			stream nextPutAll: (String crlf join: #( 'HTTP/1.1 200 OK' 'Content-Length: 2' '' 'ok' )) asByteArray ].
+	self
+		sendLines: {
+				aLine.
+				'Connection: close'.
+				''.
+				'' }
+		thenDo: [ :response |
+				self assert: response status equals: 200.
+				self assert: response contents asString equals: 'ok'.
+				self assert: came equals: anotherLine ]
+]
+
+{ #category : 'running' }
 HTTPCacheProxyTest >> get: someHeaders [
 
 	| client |
@@ -94,11 +115,6 @@ HTTPCacheProxyTest >> testAnswerToAuthorizationIsNotShared [
 HTTPCacheProxyTest >> testAnyAddressIsPassedOn [
 	"Also one that cannot be decoded."
 
-	| came |
-	self putBehindProxy: [ :stream |
-			came := (stream upTo: 10) asString withoutSuffix: String cr.
-			[ (stream upTo: 10) size > 1 ] whileTrue.
-			stream nextPutAll: (String crlf join: #( 'HTTP/1.1 200 OK' 'Content-Length: 2' '' 'ok' )) asByteArray ].
 	{
 		'/%E9'.
 		'/x?a=%E9'.
@@ -107,16 +123,7 @@ HTTPCacheProxyTest >> testAnyAddressIsPassedOn [
 		('/' , (Character value: 16rE9) asString) } do: [ :each |
 			| line |
 			line := 'GET {1} HTTP/1.1' format: { each }.
-			self
-				sendLines: {
-						line.
-						'Connection: close'.
-						''.
-						'' }
-				thenDo: [ :response |
-						self assert: response status equals: 200.
-						self assert: response contents asString equals: 'ok'.
-						self assert: came equals: line ] ]
+			self assert: line isPassedOnAs: line ]
 ]
 
 { #category : 'tests' }
@@ -148,6 +155,17 @@ HTTPCacheProxyTest >> testOneConnectionTooManyIsRefused [
 		client get: (self urlOf: proxy).
 		self assert: (self get: #(  )) code equals: 503.
 		self assert: (client get: (self urlOf: proxy)) equals: 'number 1' ] ensure: [ client close ]
+]
+
+{ #category : 'tests' }
+HTTPCacheProxyTest >> testOptionsOfTheServer [
+	"RFC 9112 section 3.2.4: a star asks about the server and not about a resource, and so does an address without a path."
+
+	self assert: 'OPTIONS * HTTP/1.1' isPassedOnAs: 'OPTIONS * HTTP/1.1'.
+	self assert: 'OPTIONS http://example.org HTTP/1.1' isPassedOnAs: 'OPTIONS * HTTP/1.1'.
+	self assert: 'OPTIONS http://example.org/ HTTP/1.1' isPassedOnAs: 'OPTIONS / HTTP/1.1'.
+	self assert: 'OPTIONS http://example.org?a HTTP/1.1' isPassedOnAs: 'OPTIONS /?a HTTP/1.1'.
+	self assert: 'OPTIONS /* HTTP/1.1' isPassedOnAs: 'OPTIONS /* HTTP/1.1'
 ]
 
 { #category : 'tests' }

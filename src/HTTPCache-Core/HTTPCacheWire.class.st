@@ -68,6 +68,16 @@ HTTPCacheWire >> goesThroughProxy: aRequest [
 	^ (aRequest url beginsWith: 'http:') and: [ ZnNetworkingUtils shouldProxyUrl: aRequest origin asZnUrl ]
 ]
 
+{ #category : 'private - reading' }
+HTTPCacheWire >> is: aTarget aboutServerFor: aMethod [
+	"RFC 9112 section 3.2.4: a star, or a whole address with neither a path nor a query."
+
+	aMethod = 'OPTIONS' ifFalse: [ ^ false ].
+	aTarget = '*' ifTrue: [ ^ true ].
+	^ (aTarget includesSubstring: '://') and: [
+		  ((aTarget copyAfter: $:) allButFirst: 2) noneSatisfy: [ :each | '/?' includes: each ] ]
+]
+
 { #category : 'testing' }
 HTTPCacheWire >> isOldPeer [
 	"Was the last request of HTTP/1.0? Then the peer does not know the chunked coding, and the connection closes after the answer."
@@ -117,6 +127,17 @@ HTTPCacheWire >> on: aBinaryStream [
 	keepsConnection := false
 ]
 
+{ #category : 'private - reading' }
+HTTPCacheWire >> pathIn: aTarget for: aMethod [
+	"Answer the path and the query that a request line names."
+
+	(aTarget beginsWith: '/') ifTrue: [ ^ aTarget ].
+	(self is: aTarget aboutServerFor: aMethod) ifTrue: [ ^ '/' ].
+	^ (aTarget includesSubstring: '://')
+		  ifTrue: [ (HTTPCacheRequest method: aMethod url: aTarget) path ]
+		  ifFalse: [ '/' , aTarget ]
+]
+
 { #category : 'private - writing' }
 HTTPCacheWire >> putLine: someStrings [
 
@@ -149,18 +170,16 @@ HTTPCacheWire >> readFields [
 HTTPCacheWire >> readRequestFor: anOrigin [
 	"Answer the next request, or nil when the client closed the connection. The origin, such as 'http://localhost:8080', stands before its path."
 
-	| line parts request target |
+	| line parts request |
 	line := self nextLine ifNil: [ ^ nil ].
 	parts := line substrings: ' '.
 	(parts size = 3 and: [ parts third beginsWith: 'HTTP/' ]) ifFalse: [ ZnParseError signal: 'No request line' ].
 	isOldPeer := parts third = 'HTTP/1.0'.
-	target := parts second.
-	(target beginsWith: '/') ifFalse: [
-			request := HTTPCacheRequest method: parts first url: target.
-			target := (target includesSubstring: '://')
-				          ifTrue: [ request path ]
-				          ifFalse: [ '/' , target ] ].
-	request := HTTPCacheRequest method: parts first url: anOrigin , target fields: self readFields.
+	request := HTTPCacheRequest
+		           method: parts first
+		           url: anOrigin , (self pathIn: parts second for: parts first)
+		           fields: self readFields.
+	(self is: parts second aboutServerFor: parts first) ifTrue: [ request beAboutServer ].
 	request body: (self bodyWith: request fields untilClose: false).
 	^ request
 ]
@@ -199,8 +218,12 @@ HTTPCacheWire >> readResponseTo: aRequest [
 HTTPCacheWire >> targetOf: aRequest [
 	"A proxy that the settings of the image name wants the whole address, unless the way goes through a tunnel."
 
-	^ (self goesThroughProxy: aRequest)
-		  ifTrue: [ aRequest url ]
+	(self goesThroughProxy: aRequest) ifTrue: [
+			^ aRequest isAboutServer
+				  ifTrue: [ aRequest origin ]
+				  ifFalse: [ aRequest url ] ].
+	^ aRequest isAboutServer
+		  ifTrue: [ '*' ]
 		  ifFalse: [ aRequest path ]
 ]
 

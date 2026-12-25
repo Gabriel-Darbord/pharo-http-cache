@@ -46,7 +46,7 @@ An answer whose age is equal to its lifetime is stale. Time is counted in whole 
   cookie again from a stored answer.
 
 A user and a password in an address are never stored. They become the header `Authorization`, as in a
-`ZnClient`, unless the request has one already.
+`ZnClient`, unless the request has one already. As there, a user without a password is not sent.
 
 ## One user, or many
 

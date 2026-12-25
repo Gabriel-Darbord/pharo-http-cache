@@ -10,6 +10,28 @@ Class {
 }
 
 { #category : 'tests' }
+HTTPCacheRequestTest >> testAccountInTheAddress [
+	"As a ZnClient: with a user and a password only."
+
+	{
+		('al:x' -> 'Basic YWw6eA==').
+		('a%3Al:x:y' -> 'Basic YTpsOng6eQ==').
+		('al' -> nil).
+		('al:' -> nil).
+		(':x' -> nil).
+		('' -> nil) } do: [ :each |
+			| url request |
+			url := 'http://{1}@example.org/' format: { each key }.
+			request := HTTPCacheRequest method: 'GET' url: url.
+			self assert: request url equals: 'http://example.org/'.
+			self assert: (request fields at: 'Authorization' ifAbsent: [ nil ]) equals: each value.
+			request := ZnClient new
+				           url: url;
+				           request.
+			self assert: (request headers at: 'Authorization' ifAbsent: [ nil ]) equals: each value ]
+]
+
+{ #category : 'tests' }
 HTTPCacheRequestTest >> testNormalize [
 
 	{

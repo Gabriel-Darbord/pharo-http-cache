@@ -12,7 +12,8 @@ Class {
 		'method',
 		'url',
 		'interimHandler',
-		'directives'
+		'directives',
+		'isAboutServer'
 	],
 	#category : 'HTTPCache-Core-Messages',
 	#package : 'HTTPCache-Core',
@@ -21,7 +22,7 @@ Class {
 
 { #category : 'private' }
 HTTPCacheRequest class >> accountIn: aString [
-	"Answer the user and the password that an address has before its host, as they are written there, or nil."
+	"Answer the user and the password that an address has before its host, as they are written there, or nil when one of them is missing."
 
 	| start authority account |
 	start := aString findString: '://'.
@@ -29,24 +30,21 @@ HTTPCacheRequest class >> accountIn: aString [
 	authority := (((aString allButFirst: start + 2) copyUpTo: $/) copyUpTo: $?) copyUpTo: $#.
 	(authority includes: $@) ifFalse: [ ^ nil ].
 	account := authority copyUpToLast: $@.
-	^ account ifNotEmpty: [ account ] ifEmpty: [ nil ]
+	^ ((account copyUpTo: $:) isEmpty or: [ (account copyAfter: $:) isEmpty ]) ifFalse: [ account ]
 ]
 
 { #category : 'private' }
 HTTPCacheRequest class >> authorizationFor: anAccount [
 	"RFC 7617. The account can have any bytes, written with percent signs. What is no such writing is taken as it is."
 
-	| pair bytes |
-	pair := (anAccount includes: $:)
-		        ifTrue: [ anAccount ]
-		        ifFalse: [ anAccount , ':' ].
+	| bytes |
 	bytes := [
 		         ByteArray streamContents: [ :stream |
 				         ZnPercentEncoder new
 					         decodePlusAsSpace: false;
-					         decode: pair readStream to: stream ] ]
+					         decode: anAccount readStream to: stream ] ]
 		         on: Error
-		         do: [ :error | error return: pair utf8Encoded ].
+		         do: [ :error | error return: anAccount utf8Encoded ].
 	^ 'Basic ' , bytes base64Encoded
 ]
 
@@ -110,6 +108,13 @@ HTTPCacheRequest >> asGet [
 		  yourself
 ]
 
+{ #category : 'initialization' }
+HTTPCacheRequest >> beAboutServer [
+	"I ask about the server as a whole: OPTIONS with a star (RFC 9112 section 3.2.4). My url is then the one of its root."
+
+	isAboutServer := true
+]
+
 { #category : 'accessing' }
 HTTPCacheRequest >> directives [
 
@@ -128,6 +133,13 @@ HTTPCacheRequest >> hasRange [
 	^ self isGet and: [ fields includes: 'Range' ]
 ]
 
+{ #category : 'initialization' }
+HTTPCacheRequest >> initialize [
+
+	super initialize.
+	isAboutServer := false
+]
+
 { #category : 'accessing' }
 HTTPCacheRequest >> interimHandler [
 	"Answer the block that is given each interim answer (1xx) on the way to the final one."
@@ -139,6 +151,12 @@ HTTPCacheRequest >> interimHandler [
 HTTPCacheRequest >> interimHandler: aBlock [
 
 	interimHandler := aBlock
+]
+
+{ #category : 'testing' }
+HTTPCacheRequest >> isAboutServer [
+
+	^ isAboutServer
 ]
 
 { #category : 'testing' }

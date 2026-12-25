@@ -9,6 +9,30 @@ Class {
 	#tag : 'Parts'
 }
 
+{ #category : 'running' }
+HTTPCacheBodyTest >> connectionsDo: aBlock [
+	"Give the block a socket that sends, and what receives from it: once with each class that Zinc can use for a connection."
+
+	{
+		SocketStream.
+		ZdcSocketStream.
+		HTTPCacheOpenSecureStream } do: [ :each |
+			| listener sender receiver |
+			listener := Socket newTCP.
+			sender := Socket newTCP.
+			[
+				listener listenOn: 0 backlogSize: 4 interface: NetNameResolver loopBackAddress.
+				sender connectTo: NetNameResolver loopBackAddress port: listener localPort.
+				receiver := (each on: (listener waitForAcceptFor: 5))
+					            binary;
+					            timeout: 5;
+					            yourself.
+				aBlock value: sender value: receiver ] ensure: [
+					receiver ifNotNil: [ receiver close ].
+					sender destroy.
+					listener destroy ] ]
+]
+
 { #category : 'tests' }
 HTTPCacheBodyTest >> testChunked [
 
@@ -26,34 +50,33 @@ HTTPCacheBodyTest >> testChunked [
 
 { #category : 'tests' }
 HTTPCacheBodyTest >> testConnectionGivesWhatHasCome [
-	"With both classes that Zinc can use for a connection."
 
-	{
-		SocketStream.
-		ZdcSocketStream } do: [ :each |
-			| listener sender receiver block |
-			listener := Socket newTCP.
-			sender := Socket newTCP.
-			[
-				listener listenOn: 0 backlogSize: 4 interface: NetNameResolver loopBackAddress.
-				sender connectTo: NetNameResolver loopBackAddress port: listener localPort.
-				receiver := (each on: (listener waitForAcceptFor: 5))
-					            binary;
-					            timeout: 5;
-					            yourself.
-				block := ByteArray new: 100000.
-				#( 'one' 'three' ) do: [ :text |
-						sender sendData: text.
-						self assert: (receiver readAvailableInto: block startingAt: 11 count: block size - 10) equals: text size.
-						self assert: (block copyFrom: 11 to: 10 + text size) asString equals: text ].
-				sender sendData: 'last'.
-				sender closeAndDestroy.
-				self assert: (receiver readAvailableInto: block startingAt: 1 count: 3) equals: 3.
-				self assert: (receiver readAvailableInto: block startingAt: 1 count: 3) equals: 1.
-				self assertEmpty: (HTTPCacheUntilCloseBody on: receiver) upToEnd ] ensure: [
-					receiver ifNotNil: [ receiver close ].
-					sender destroy.
-					listener destroy ] ]
+	self connectionsDo: [ :sender :receiver |
+			| block |
+			block := ByteArray new: 100000.
+			#( 'one' 'three' ) do: [ :text |
+					sender sendData: text.
+					self assert: (receiver readAvailableInto: block startingAt: 11 count: block size - 10) equals: text size.
+					self assert: (block copyFrom: 11 to: 10 + text size) asString equals: text ].
+			sender sendData: 'last'.
+			sender closeAndDestroy.
+			self assert: (receiver readAvailableInto: block startingAt: 1 count: 3) equals: 3.
+			self assert: (receiver readAvailableInto: block startingAt: 1 count: 3) equals: 1.
+			self assertEmpty: (HTTPCacheUntilCloseBody on: receiver) upToEnd ]
+]
+
+{ #category : 'tests' }
+HTTPCacheBodyTest >> testConnectionThatCloses [
+	"It is the end of a body without a size, and an error for one that said more."
+
+	self connectionsDo: [ :sender :receiver |
+			sender sendData: 'hello'.
+			sender closeAndDestroy.
+			self assert: (HTTPCacheUntilCloseBody on: receiver) upToEnd asString equals: 'hello' ].
+	self connectionsDo: [ :sender :receiver |
+			sender sendData: 'hello'.
+			sender closeAndDestroy.
+			self should: [ (HTTPCacheLengthBody on: receiver size: 6) upToEnd ] raise: HTTPCacheIncomplete ]
 ]
 
 { #category : 'tests' }
