@@ -215,15 +215,14 @@ HTTPCacheBody >> wholeReadLimit [
 	^ 16 * 1024 * 1024
 ]
 
-{ #category : 'writing' }
+{ #category : 'reading' }
 HTTPCacheBody >> writeOn: aBinaryStream [
-	"Write all that is left of me, block by block, and answer how many bytes."
+	"Each block is sent before the next one is read: a SocketStream keeps in memory all that was not flushed."
 
-	| block total read |
+	| block read |
 	block := ByteArray new: 65536.
-	total := 0.
 	[ (read := self readAvailableInto: block startingAt: 1 count: block size) > 0 ] whileTrue: [
-			aBinaryStream next: read putAll: block startingAt: 1.
-			total := total + read ].
-	^ total
+			aBinaryStream
+				next: read putAll: block startingAt: 1;
+				flush ]
 ]

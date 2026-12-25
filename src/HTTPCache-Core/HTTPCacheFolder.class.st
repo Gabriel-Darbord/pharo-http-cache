@@ -49,9 +49,9 @@ HTTPCacheFolder >> ensureDirectory: aDirectoryName [
 
 { #category : 'operations' }
 HTTPCacheFolder >> ensurePrivate [
-	"Make me, readable for the owner only where the system knows such rights. My parents are made with the usual rights."
+	"Make me, readable for the owner only where the system knows such rights. My parents are made with the usual rights. Another image can make them at the same time, so one that exists is no error; when I am still not there, the next line fails."
 
-	path asFileReference ensureCreateDirectory.
+	path asFileReference path withParents do: [ :each | File createDirectory: each pathString utf8Encoded ].
 	OSPlatform current isWindows ifFalse: [ File file: path posixPermissions: 8r700 ]
 ]
 
@@ -76,10 +76,10 @@ HTTPCacheFolder >> isGone: aName [
 
 { #category : 'operations' }
 HTTPCacheFolder >> namesIn: aDirectoryName [
-	"Answer the names of the files in a directory of mine, none when it is not there."
+	"Answer the names of the files in a directory of mine, none when it is not there. Pharo 13 has no common superclass for the two errors."
 
 	^ [ FileSystem disk childNamesAt: (self fullNameOf: aDirectoryName) asFileReference path ]
-		  on: FileException
+		  on: FileException , DirectoryDoesNotExist
 		  do: [ :error | error return: #(  ) ]
 ]
 

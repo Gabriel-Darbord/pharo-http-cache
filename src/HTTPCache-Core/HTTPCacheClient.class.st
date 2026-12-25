@@ -47,6 +47,29 @@ HTTPCacheClient >> answerThroughCache [
 	self logClientTransactionRequestDuration: 0 responseDuration: (Time millisecondsSince: start)
 ]
 
+{ #category : 'private protocol' }
+HTTPCacheClient >> around: aSelector do: aBlock [
+	"Up to Pharo 14, ZnClient has a message for each of its limits, that sets it for a block. From Pharo 15 on, it sets all of them around the whole request."
+
+	^ (self respondsTo: aSelector)
+		  ifTrue: [ self perform: aSelector with: aBlock ]
+		  ifFalse: [ aBlock value ]
+]
+
+{ #category : 'private protocol' }
+HTTPCacheClient >> beForBackground [
+	"I am a copy."
+
+	connection := nil.
+	answerStream := nil.
+	isReceiving := false.
+	session := nil.
+	options := options copy.
+	self
+		streaming: false;
+		beOneShot
+]
+
 { #category : 'accessing' }
 HTTPCacheClient >> cache [
 	"Without another one, I have a cache in memory for me alone."
@@ -96,12 +119,9 @@ HTTPCacheClient >> finishAnswer [
 
 { #category : 'private protocol' }
 HTTPCacheClient >> forBackground [
-	"Another process asks behind an answer, so it needs a connection of its own."
+	"Another process asks behind an answer, so it needs a connection of its own. The options are mine."
 
-	^ self class new
-		  timeout: self timeout;
-		  beOneShot;
-		  yourself
+	^ self copy beForBackground
 ]
 
 { #category : 'private protocol' }
@@ -135,13 +155,15 @@ HTTPCacheClient >> initialize [
 
 { #category : 'private protocol' }
 HTTPCacheClient >> readAnswer: anAnswer [
+	"As ZnClient>>readResponse, with its limits and options, but not from the connection."
 
 	| stream |
 	self signalHTTPProgress: 'Reading response'.
 	stream := HTTPCacheAnswerStream on: anAnswer.
 	[
-	self withMaximumNumberOfDictionaryEntriesDo: [ self withDefaultCharacterEncoderDo: [ response := self readResponseFrom: stream ] ] ]
-		ifCurtailed: [ stream close ].
+		self withDefaultCharacterEncoderDo: [
+			self around: #withMaximumNumberOfDictionaryEntriesDo: do: [ response := self readResponseFrom: stream ] ] ] ifCurtailed: [
+		stream close ].
 	self streaming
 		ifTrue: [ answerStream := stream ]
 		ifFalse: [ stream finishReading ].
@@ -194,7 +216,7 @@ HTTPCacheClient >> sendAlone: aRequest [
 	"Send a request of the cache, without what a client adds."
 
 	^ self withDynamicVariablesDo: [
-			  self withTimeoutDo: [
+			  self around: #withTimeoutDo: do: [
 					  self newConnectionTo: aRequest url asZnUrl.
 					  self transmit: aRequest ] ]
 ]

@@ -4,7 +4,7 @@ I am one rule that a cache follows, with the place it comes from and its sentenc
 	(HTTPCacheRule named: #mustRevalidate) source. ""'RFC 9111 section 5.2.2.2'""
 	(HTTPCacheRule named: #mustRevalidate) sentence
 
-A rule that is a choice of this cache, and no sentence of an RFC, says 'this cache' as its source.
+What an RFC says in parentheses, such as the numbers of other sections, is left out of the sentence, and [...] stands for more that is left out. A rule that is a choice of this cache, and no sentence of an RFC, says 'this cache' as its source.
 "
 Class {
 	#name : 'HTTPCacheRule',

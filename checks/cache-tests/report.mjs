@@ -2,8 +2,10 @@
 //
 //   node report.mjs FOLDER KIND RESULTS
 //
-// FOLDER is the checkout of cache-tests, KIND is `private` or `shared`. It fails when a
-// required test does not pass and has no reason below, and when a reason is not needed.
+// FOLDER is the checkout of cache-tests, KIND is `private`, `shared` or `off`. It fails when
+// a required test does not pass and has no reason below, and when a reason is not needed.
+// With `off` the proxy keeps nothing: then an optimal test that passes would say that the
+// suite cannot tell a cache from none, and that is a failure.
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -19,7 +21,8 @@ const reasons = {
   private: {
     'cc-resp-immutable-stale': 'the test wants the "max-age=0" that a browser sends when its user reloads a page'
   },
-  shared: {}
+  shared: {},
+  off: {}
 }[kind]
 for (const name of ['private', 'no-store-cc-fresh', 'no-cache', 'max-age-long-cc-max-age', 'max-age-0-expires', 'fresh-cc-nostore',
   'max-age-age', 'max-age-0', 'cc-invalid-sh-type-unknown', 'cc-invalid-sh-type-wrong']) {
@@ -28,7 +31,7 @@ for (const name of ['private', 'no-store-cc-fresh', 'no-cache', 'max-age-long-cc
 
 const tests = suites.flatMap(suite => suite.tests)
 // Those that this kind of cache does not run: see run.mjs.
-const isForUs = test => kind === 'shared' ? !test.browser_only : !test.browser_skip
+const isForUs = test => kind === 'private' ? !test.browser_skip : !test.browser_only
 const outcomes = name => {
   const { results } = parseResults(JSON.parse(fs.readFileSync(name, 'utf8')))
   return new Map(tests.map(test => [test.id, Object.keys(resultTypes).find(each => resultTypes[each] === determineTestResult(suites, test.id, results))]))
@@ -40,6 +43,7 @@ const ours = outcomes(file)
 const count = wanted => `${passes(ours, wanted)} of ${ofKind(wanted).filter(isForUs).length}`
 console.log(`${tests.length} tests: ${ofKind('required').length} required, ${ofKind('optimal').length} optimal, ${ofKind('check').length} that only look`)
 console.log(`${kind}: required ${count('required')}, optimal ${count('optimal')} of those for this kind of cache`)
+if (kind === 'off') process.exit(passes(ours, 'optimal') === 0 ? 0 : 1)
 
 const failed = ofKind('required').filter(isForUs).filter(test => ours.get(test.id) !== 'pass').map(test => test.id)
 for (const name of failed) console.log(`${name in reasons ? 'excepted' : 'FAILED'}: ${name} (${reasons[name] ?? ours.get(name)})`)

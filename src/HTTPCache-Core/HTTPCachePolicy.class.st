@@ -420,6 +420,15 @@ HTTPCachePolicy >> storableFieldsOf: aResponse [
 	^ kept
 ]
 
+{ #category : 'initialization' }
+HTTPCachePolicy >> takeSettingsOf: aPolicy [
+	"What the program chose stays when the kind of cache changes."
+
+	heuristicFraction := aPolicy heuristicFraction.
+	heuristicLimit := aPolicy heuristicLimit.
+	staleWhenUnreachable := aPolicy staleWhenUnreachable
+]
+
 { #category : 'storing' }
 HTTPCachePolicy >> understandsStatus: anInteger [
 

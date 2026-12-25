@@ -61,7 +61,9 @@ HTTPCache class >> onDisk: aFileReference [
 HTTPCache >> beShared [
 	"Follow the rules for a cache that many users share, such as a proxy."
 
-	self policy: HTTPCacheSharedPolicy new
+	self policy: (HTTPCacheSharedPolicy new
+			 takeSettingsOf: policy;
+			 yourself)
 ]
 
 { #category : 'accessing' }

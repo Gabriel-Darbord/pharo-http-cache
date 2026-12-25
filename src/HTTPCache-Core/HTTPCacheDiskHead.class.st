@@ -50,37 +50,31 @@ HTTPCacheDiskHead >> bytesFor: anEntry [
 	content := entry content isInline
 		           ifTrue: [ text , entry content bytes ]
 		           ifFalse: [ text ].
+	^ (self lineFor: content) , #[ 10 ] , content
+]
+
+{ #category : 'private' }
+HTTPCacheDiskHead >> lineFor: aByteArray [
+	"Answer the line that comes before these bytes."
+
 	^ (String streamContents: [ :stream |
 			   stream nextPutAll: self class versionLine.
-			   (HTTPCacheFileContent checksumOf: content)
+			   (HTTPCacheFileContent checksumOf: aByteArray)
 				   printOn: stream
 				   base: 16
 				   length: 8
-				   padded: true.
-			   stream lf ]) utf8Encoded , content
-]
-
-{ #category : 'reading' }
-HTTPCacheDiskHead >> checksumIn: aByteArray [
-	"The line is not known to be good yet."
-
-	| line version |
-	version := self class versionLine.
-	aByteArray size = (version size + 8) ifFalse: [ ^ nil ].
-	line := aByteArray asString.
-	(line beginsWith: version) ifFalse: [ ^ nil ].
-	^ Integer readFrom: (line allButFirst: version size) base: 16
+				   padded: true ]) utf8Encoded
 ]
 
 { #category : 'reading' }
 HTTPCacheDiskHead >> readEntryFrom: aByteArray in: aFolder [
 
-	| input checksum rest |
+	| input line rest |
 	folder := aFolder.
 	input := aByteArray readStream.
-	checksum := self checksumIn: (input upTo: 10).
+	line := input upTo: 10.
 	rest := input upToEnd.
-	checksum = (HTTPCacheFileContent checksumOf: rest) ifFalse: [ ^ nil ].
+	line = (self lineFor: rest) ifFalse: [ ^ nil ].
 	entry := HTTPCacheEntry new.
 	self readKnownFrom: (input := rest readStream).
 	entry fields: (self readFieldsFrom: input).

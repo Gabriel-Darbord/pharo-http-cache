@@ -58,6 +58,21 @@ HTTPCacheWireTest >> testInterimAnswers [
 ]
 
 { #category : 'tests' }
+HTTPCacheWireTest >> testLargeBodyIsSentInParts [
+	"With its size and in chunks."
+
+	| bytes stream response |
+	bytes := ByteArray new: 1000000.
+	{
+		(HTTPCacheBytesBody on: bytes).
+		(HTTPCacheUntilCloseBody on: bytes readStream) } do: [ :body |
+			stream := HTTPCacheUnsentStream new.
+			response := HTTPCacheResponse status: 200 fields: HTTPCacheFields new body: body.
+			(HTTPCacheWire on: stream) writeResponse: response to: (HTTPCacheRequest method: 'GET' url: 'http://example.org/').
+			self assert: stream mostUnsent < 70000 ]
+]
+
+{ #category : 'tests' }
 HTTPCacheWireTest >> testReadResponse [
 
 	| response |

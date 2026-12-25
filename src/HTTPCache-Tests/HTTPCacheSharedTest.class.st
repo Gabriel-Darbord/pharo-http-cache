@@ -106,6 +106,21 @@ HTTPCacheSharedTest >> testProxyRevalidate [
 ]
 
 { #category : 'tests' }
+HTTPCacheSharedTest >> testSettingsStayWhenItBecomesShared [
+
+	| other |
+	other := HTTPCache inMemory.
+	other staleWhenUnreachable: 1 hour.
+	other policy heuristicFraction: 1 / 2.
+	other policy heuristicLimit: 60.
+	other beShared.
+	self assert: other policy isShared.
+	self assert: other policy staleWhenUnreachable equals: 3600.
+	self assert: other policy heuristicFraction equals: 1 / 2.
+	self assert: other policy heuristicLimit equals: 60
+]
+
+{ #category : 'tests' }
 HTTPCacheSharedTest >> testSharedMaxAge [
 
 	self store: 'one' with: { ('Cache-Control' -> 'max-age=1, s-maxage=60') }.
