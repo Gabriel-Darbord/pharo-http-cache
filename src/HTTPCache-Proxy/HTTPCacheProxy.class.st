@@ -153,3 +153,11 @@ HTTPCacheProxy >> serve: aRequest on: aWire [
 	aRequest body ifNotNil: [ :body | body drain ].
 	^ aWire isOldPeer or: [ aRequest fields includesMember: 'close' at: 'Connection' ]
 ]
+
+{ #category : 'private' }
+HTTPCacheProxy >> socketStreamOn: aSocket [
+	"Zinc gives its sockets a buffer of 4 KB. On Linux a large body then waits for the client after each few of them."
+
+	aSocket setOption: 'SO_SNDBUF' value: 262144.
+	^ super socketStreamOn: aSocket
+]

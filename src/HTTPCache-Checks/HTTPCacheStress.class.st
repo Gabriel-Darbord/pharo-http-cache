@@ -14,7 +14,8 @@ Class {
 		'random',
 		'mutex',
 		'counts',
-		'invalidated'
+		'invalidated',
+		'clock'
 	],
 	#category : 'HTTPCache-Checks-Disk',
 	#package : 'HTTPCache-Checks',
@@ -48,7 +49,7 @@ HTTPCacheStress >> answer: aRequest [
 		add: 'X-Url' value: aRequest url;
 		add: 'X-Seed' value: seed printString;
 		add: 'X-Size' value: size printString;
-		add: 'X-Made' value: DateAndTime now asUnixTime printString.
+		add: 'X-Made' value: clock microseconds printString.
 	^ HTTPCacheResponse status: 200 fields: fields body: (HTTPCacheBytesBody on: (self contentOf: size seed: seed))
 ]
 
@@ -132,12 +133,14 @@ HTTPCacheStress >> initialize [
 
 { #category : 'running' }
 HTTPCacheStress >> invalidate: aUrl [
-	"What was made before this moment is never given again."
+	"What was made before this moment is never given again. It is the moment before I ask: what another image asks for while I still wait for my answer can be new enough."
 
+	| moment |
+	moment := clock microseconds.
 	(cache
 		 execute: (HTTPCacheRequest method: 'POST' url: aUrl)
 		 through: [ :request | HTTPCacheResponse status: 204 fields: HTTPCacheFields new body: nil ]) close.
-	mutex critical: [ invalidated at: aUrl put: DateAndTime now asUnixTime ].
+	mutex critical: [ invalidated at: aUrl put: moment ].
 	self count: 'invalidated'
 ]
 
@@ -151,10 +154,11 @@ HTTPCacheStress >> next: anInteger [
 HTTPCacheStress >> on: aFolder sizeLimit: bytes report: aFile [
 	"The clock is fast, so that what killed images left is removed while the check runs."
 
+	clock := HTTPCacheFastClock new.
 	cache := HTTPCache onDisk: aFolder.
 	cache
 		sizeLimit: bytes;
-		clock: HTTPCacheFastClock new.
+		clock: clock.
 	report := aFile
 ]
 
