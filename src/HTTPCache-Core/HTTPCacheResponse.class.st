@@ -88,7 +88,7 @@ HTTPCacheResponse >> isPartial [
 { #category : 'testing' }
 HTTPCacheResponse >> neverHasBody [
 
-	^ self isInterim or: [ status = 204 or: [ status = 304 ] ]
+	^ self isInterim or: [ #( 204 304 ) includes: status ]
 ]
 
 { #category : 'printing' }

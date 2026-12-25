@@ -45,7 +45,7 @@ HTTPCacheRequest class >> normalize: aString [
 	schemeEnd = 0 ifTrue: [ ^ text ].
 	scheme := (text first: schemeEnd - 1) asLowercase.
 	text := text allButFirst: schemeEnd + 2.
-	pathStart := text findFirst: [ :each | each = $/ or: [ each = $? ] ].
+	pathStart := text findFirst: [ :each | '/?' includes: each ].
 	pathStart = 0 ifTrue: [ pathStart := text size + 1 ].
 	authority := (text first: pathStart - 1) asLowercase.
 	(authority includes: $@) ifTrue: [ authority := authority copyAfterLast: $@ ].

@@ -73,20 +73,23 @@ entries go to the end of one file, and an index in memory says where each one is
 checks/run.sh designs
 ```
 
-One run on a laptop with an SSD, times in milliseconds for one entry:
+One run on a laptop with an SSD, on Pharo 14, times in milliseconds for one entry:
 
 | | Files | Journal |
 | --- | --- | --- |
-| **1000 entries of 4 KB:** write | 1.2 | 0.04 |
-| read | 0.7 | 0.04 |
-| renew after a 304 | 1.3 | 0.08 |
-| write when the limit is reached | 1.7 | 0.2 |
-| open the folder | 0.9 | 6.6 |
-| entries lost with one block of the disk | 1 | 253 on average, 1000 at most |
-| **100 entries of 1 MB:** write | 7.8 | 12 |
-| read | 7.2 | 13 |
-| renew after a 304 | 0.8 | 30 |
-| write when the limit is reached | 12 | 42 |
+| **1000 entries of 4 KB:** write | 1.4 | 0.05 |
+| read | 0.7 | 0.05 |
+| renew after a 304 | 1.5 | 0.09 |
+| write when the limit is reached | 1.8 | 0.3 |
+| open the folder | 0.9 | 6.7 |
+| entries lost with one block of the disk | 1 | 179 on average, 779 at most |
+| **30 entries of 1 MB:** write | 8.2 | 10 |
+| read | 7.9 | 16 |
+| renew after a 304 | 0.8 | 27 |
+| write when the limit is reached | 10 | 22 |
+| entries lost with one block of the disk | 1 | 0.2 on average, 1 at most |
+
+The lost block is chosen at random ten times, so its numbers change with each run.
 
 The journal is much faster for small entries. The files were chosen all the same:
 
