@@ -32,10 +32,13 @@ HTTPCacheCheckProxy class >> cacheOfKind: aKind folder: aPath megabytes: anInteg
 
 { #category : 'running' }
 HTTPCacheCheckProxy class >> serve: aKind origin: aUrl folder: aPath megabytes: anInteger [
+	"A test client can open more connections than the 32 that Zinc allows, when the machine is slow. The 503 that it then gets would count as a failure of the cache."
 
 	| proxy |
+	Smalltalk vm maxExternalSemaphoresSilently: 1024.
 	proxy := self on: 0 origin: aUrl.
 	proxy
+		maximumNumberOfConcurrentConnections: 128;
 		cache: (self cacheOfKind: aKind folder: aPath megabytes: anInteger);
 		start.
 	Stdio stdout

@@ -32,24 +32,28 @@ for (const name of ['private', 'no-store-cc-fresh', 'no-cache', 'max-age-long-cc
 const tests = suites.flatMap(suite => suite.tests)
 // Those that this kind of cache does not run: see run.mjs.
 const isForUs = test => kind === 'private' ? !test.browser_skip : !test.browser_only
+const resultsIn = name => parseResults(JSON.parse(fs.readFileSync(name, 'utf8'))).results
 const outcomes = name => {
-  const { results } = parseResults(JSON.parse(fs.readFileSync(name, 'utf8')))
+  const results = resultsIn(name)
   return new Map(tests.map(test => [test.id, Object.keys(resultTypes).find(each => resultTypes[each] === determineTestResult(suites, test.id, results))]))
 }
 const ofKind = wanted => tests.filter(test => (test.kind ?? 'required') === wanted)
 const passes = (outcome, wanted) => ofKind(wanted).filter(test => outcome.get(test.id) === 'pass').length
 
 const ours = outcomes(file)
+const said = resultsIn(file)
+// What the suite says of a test that does not pass. A test can also fail for one that it depends on.
+const why = name => `${ours.get(name)}: ${Array.isArray(said[name]) ? said[name][1] : 'see the tests that it depends on'}`
 const count = wanted => `${passes(ours, wanted)} of ${ofKind(wanted).filter(isForUs).length}`
 console.log(`${tests.length} tests: ${ofKind('required').length} required, ${ofKind('optimal').length} optimal, ${ofKind('check').length} that only look`)
 console.log(`${kind}: required ${count('required')}, optimal ${count('optimal')} of those for this kind of cache`)
 if (kind === 'off') process.exit(passes(ours, 'optimal') === 0 ? 0 : 1)
 
 const failed = ofKind('required').filter(isForUs).filter(test => ours.get(test.id) !== 'pass').map(test => test.id)
-for (const name of failed) console.log(`${name in reasons ? 'excepted' : 'FAILED'}: ${name} (${reasons[name] ?? ours.get(name)})`)
+for (const name of failed) console.log(`${name in reasons ? 'excepted' : 'FAILED'}: ${name} (${reasons[name] ?? why(name)})`)
 const useless = Object.keys(reasons).filter(name => !failed.includes(name))
 for (const name of useless) console.log(`PASSED, so its reason must go: ${name}`)
-for (const test of ofKind('optimal').filter(isForUs)) if (ours.get(test.id) !== 'pass') console.log(`not optimal: ${test.id}`)
+for (const test of ofKind('optimal').filter(isForUs)) if (ours.get(test.id) !== 'pass') console.log(`not optimal: ${test.id} (${why(test.id)})`)
 
 const rows = [...published.map(({ name, file: published }) => [name, outcomes(path.join(folder, 'results', published))]), [`Pharo, ${kind}`, ours]]
   .map(([name, outcome]) => ({ name, optimal: passes(outcome, 'optimal'), required: passes(outcome, 'required') }))
