@@ -30,7 +30,7 @@ HTTPCacheWire class >> on: aBinaryStream [
 HTTPCacheWire >> addProxyAuthorizationFor: aRequest to: someFields [
 
 	(self goesThroughProxy: aRequest) ifFalse: [ ^ self ].
-	(ZnNetworkingUtils proxyAuthorizationHeaderValueToUrl: aRequest url asZnUrl) ifNotNil: [ :value |
+	(ZnNetworkingUtils proxyAuthorizationHeaderValueToUrl: aRequest origin asZnUrl) ifNotNil: [ :value |
 		someFields at: 'Proxy-Authorization' put: value ]
 ]
 
@@ -46,11 +46,12 @@ HTTPCacheWire >> allowsAnotherAfter: aResponse [
 
 { #category : 'private - reading' }
 HTTPCacheWire >> bodyWith: someFields untilClose: aBoolean [
-	"RFC 9112 section 6.3."
+	"RFC 9112 section 6.3. A Transfer-Encoding that names nothing counts as none."
 
-	| lengths |
-	(someFields includes: 'Transfer-Encoding') ifTrue: [
-			((someFields membersAt: 'Transfer-Encoding') last sameAs: 'chunked') ifTrue: [ ^ HTTPCacheChunkedBody on: stream ].
+	| codings lengths |
+	codings := someFields membersAt: 'Transfer-Encoding'.
+	codings ifNotEmpty: [
+			(codings last sameAs: 'chunked') ifTrue: [ ^ HTTPCacheChunkedBody on: stream ].
 			aBoolean ifTrue: [ ^ HTTPCacheUntilCloseBody on: stream ].
 			ZnParseError signal: 'The transfer coding of a request does not end with chunked' ].
 	lengths := (someFields membersAt: 'Content-Length') asSet.
@@ -64,7 +65,7 @@ HTTPCacheWire >> bodyWith: someFields untilClose: aBoolean [
 HTTPCacheWire >> goesThroughProxy: aRequest [
 
 	ZnNetworkingUtils default isProxySet ifFalse: [ ^ false ].
-	^ (aRequest url beginsWith: 'http:') and: [ ZnNetworkingUtils shouldProxyUrl: aRequest url asZnUrl ]
+	^ (aRequest url beginsWith: 'http:') and: [ ZnNetworkingUtils shouldProxyUrl: aRequest origin asZnUrl ]
 ]
 
 { #category : 'testing' }
@@ -96,7 +97,7 @@ HTTPCacheWire >> lineLimit [
 
 { #category : 'private - reading' }
 HTTPCacheWire >> nextLine [
-	"Answer the next line, each byte as the character of the same number, or nil when the stream is at its end."
+	"Answer the next line, each byte as the character of the same number, or nil when the stream is at its end. A CR alone does not end a line, and becomes a space (RFC 9112 section 2.2)."
 
 	| line byte |
 	byte := stream next ifNil: [ ^ nil ].
@@ -105,7 +106,7 @@ HTTPCacheWire >> nextLine [
 			line position > self lineLimit ifTrue: [ ZnParseError signal: 'A line is too long' ].
 			line nextPut: (Character value: byte).
 			byte := stream next ifNil: [ ConnectionClosed signal: 'The connection closed inside of a line' ] ].
-	^ line contents withoutSuffix: String cr
+	^ (line contents withoutSuffix: String cr) copyReplaceAll: String cr with: ' '
 ]
 
 { #category : 'initialization' }

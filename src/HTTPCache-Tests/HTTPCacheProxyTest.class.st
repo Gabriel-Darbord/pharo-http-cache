@@ -26,6 +26,34 @@ HTTPCacheProxyTest >> get: someHeaders [
 ]
 
 { #category : 'running' }
+HTTPCacheProxyTest >> putBehindProxy: aBlock [
+	"The block is given the connection of each request to the origin."
+
+	server stop.
+	server := HTTPCacheRawServer on: self freePort.
+	server
+		bindingAddress: NetNameResolver loopBackAddress;
+		onConnection: aBlock;
+		start.
+	proxy originUrl: 'http://127.0.0.1:' , server port printString
+]
+
+{ #category : 'running' }
+HTTPCacheProxyTest >> sendLines: someStrings thenDo: aBlock [
+	"Send the bytes of these lines to the proxy, and give the answer to the block while its body is on the way."
+
+	| stream |
+	stream := ZnNetworkingUtils socketStreamToUrl: (self urlOf: proxy) asZnUrl.
+	^ [
+		  stream
+			  timeout: 5;
+			  nextPutAll: (String crlf join: someStrings) asByteArray;
+			  flush.
+		  aBlock value: ((HTTPCacheWire on: stream) readResponseTo: (HTTPCacheRequest method: 'GET' url: (self urlOf: proxy))) ]
+		  ensure: [ stream close ]
+]
+
+{ #category : 'running' }
 HTTPCacheProxyTest >> setUp [
 
 	super setUp.
@@ -60,6 +88,35 @@ HTTPCacheProxyTest >> testAnswerToAuthorizationIsNotShared [
 	self assert: (self get: secret) contents equals: 'number 1'.
 	self assert: (self get: #(  )) contents equals: 'number 2'.
 	self assert: count equals: 2
+]
+
+{ #category : 'tests' }
+HTTPCacheProxyTest >> testAnyAddressIsPassedOn [
+	"Also one that cannot be decoded."
+
+	| came |
+	self putBehindProxy: [ :stream |
+			came := (stream upTo: 10) asString withoutSuffix: String cr.
+			[ (stream upTo: 10) size > 1 ] whileTrue.
+			stream nextPutAll: (String crlf join: #( 'HTTP/1.1 200 OK' 'Content-Length: 2' '' 'ok' )) asByteArray ].
+	{
+		'/%E9'.
+		'/x?a=%E9'.
+		'/%zz'.
+		'/x?q=100%'.
+		('/' , (Character value: 16rE9) asString) } do: [ :each |
+			| line |
+			line := 'GET {1} HTTP/1.1' format: { each }.
+			self
+				sendLines: {
+						line.
+						'Connection: close'.
+						''.
+						'' }
+				thenDo: [ :response |
+						self assert: response status equals: 200.
+						self assert: response contents asString equals: 'ok'.
+						self assert: came equals: line ] ]
 ]
 
 { #category : 'tests' }
@@ -116,4 +173,27 @@ HTTPCacheProxyTest >> testServerThatIsDownIsABadGateway [
 
 	server stop.
 	self assert: (self get: #(  )) code equals: 502
+]
+
+{ #category : 'tests' }
+HTTPCacheProxyTest >> testSlowBodyIsPassedOnAsItComes [
+	"The second part is sent only when the client has the first one."
+
+	{
+		(#( 'Content-Type: text/event-stream' '' 'one' ) -> 'two').
+		(#( 'Content-Length: 6' '' 'one' ) -> 'two').
+		(#( 'Transfer-Encoding: chunked' '' '6' 'one' ) -> (String crlf join: #( 'two' '0' '' '' ))) } do: [ :each |
+			| hasFirst |
+			hasFirst := Semaphore new.
+			self putBehindProxy: [ :stream |
+					stream upTo: 10.
+					stream
+						nextPutAll: (String crlf join: #( 'HTTP/1.1 200 OK' ) , each key) asByteArray;
+						flush.
+					hasFirst waitTimeoutSeconds: 5.
+					stream nextPutAll: each value asByteArray ].
+			self sendLines: #( 'GET / HTTP/1.1' '' '' ) thenDo: [ :response |
+					self assert: (response body next: 3) asString equals: 'one'.
+					hasFirst signal.
+					self assert: response contents asString equals: 'two' ] ]
 ]

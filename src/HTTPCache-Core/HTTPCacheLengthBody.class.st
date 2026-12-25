@@ -40,7 +40,12 @@ HTTPCacheLengthBody >> readSome: aByteArray startingAt: start count: count [
 
 	| read |
 	remaining = 0 ifTrue: [ ^ 0 ].
-	read := HTTPCacheIncomplete during: [ stream readInto: aByteArray startingAt: start count: (count min: remaining) ].
+	read := HTTPCacheIncomplete during: [
+			        self
+				        read: aByteArray
+				        startingAt: start
+				        count: (count min: remaining)
+				        from: stream ].
 	read = 0 ifTrue: [
 			HTTPCacheIncomplete signal: ('{1} bytes of {2} did not come' format: {
 						 remaining.

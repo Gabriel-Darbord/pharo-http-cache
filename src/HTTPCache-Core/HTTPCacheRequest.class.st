@@ -19,6 +19,37 @@ Class {
 	#tag : 'Messages'
 }
 
+{ #category : 'private' }
+HTTPCacheRequest class >> accountIn: aString [
+	"Answer the user and the password that an address has before its host, as they are written there, or nil."
+
+	| start authority account |
+	start := aString findString: '://'.
+	start = 0 ifTrue: [ ^ nil ].
+	authority := (((aString allButFirst: start + 2) copyUpTo: $/) copyUpTo: $?) copyUpTo: $#.
+	(authority includes: $@) ifFalse: [ ^ nil ].
+	account := authority copyUpToLast: $@.
+	^ account ifNotEmpty: [ account ] ifEmpty: [ nil ]
+]
+
+{ #category : 'private' }
+HTTPCacheRequest class >> authorizationFor: anAccount [
+	"RFC 7617. The account can have any bytes, written with percent signs. What is no such writing is taken as it is."
+
+	| pair bytes |
+	pair := (anAccount includes: $:)
+		        ifTrue: [ anAccount ]
+		        ifFalse: [ anAccount , ':' ].
+	bytes := [
+		         ByteArray streamContents: [ :stream |
+				         ZnPercentEncoder new
+					         decodePlusAsSpace: false;
+					         decode: pair readStream to: stream ] ]
+		         on: Error
+		         do: [ :error | error return: pair utf8Encoded ].
+	^ 'Basic ' , bytes base64Encoded
+]
+
 { #category : 'instance creation' }
 HTTPCacheRequest class >> method: aMethod url: aString [
 
@@ -27,11 +58,18 @@ HTTPCacheRequest class >> method: aMethod url: aString [
 
 { #category : 'instance creation' }
 HTTPCacheRequest class >> method: aMethod url: aString fields: someFields [
+	"A user and a password in the address become the field Authorization, as in a ZnClient, unless there is one already. My url does not have them, and two accounts must not get the same answer."
 
+	| fields |
+	fields := someFields.
+	(fields includes: 'Authorization') ifFalse: [
+			(self accountIn: aString) ifNotNil: [ :account |
+					fields := fields copy.
+					fields add: 'Authorization' value: (self authorizationFor: account) ] ].
 	^ self new
 		  method: aMethod;
 		  url: aString;
-		  fields: someFields;
+		  fields: fields;
 		  yourself
 ]
 

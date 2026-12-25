@@ -72,7 +72,14 @@ HTTPCacheStore >> initialize [
 HTTPCacheStore >> invalidate: aUrl [
 	"Remove the entries for an address, and those that are on their way."
 
-	self subclassResponsibility
+	self invalidate: aUrl since: self ticket
+]
+
+{ #category : 'removing' }
+HTTPCacheStore >> invalidate: aUrl since: aTicket [
+	"Remove what is stored for an address. Answer the ticket for the answer that invalidates it, which can itself be stored: a new one. But when somebody else had invalidated the address since the ticket that I am given, answer that one: the answer is then outdated."
+
+	^ self subclassResponsibility
 ]
 
 { #category : 'accessing' }

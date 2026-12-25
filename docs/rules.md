@@ -28,6 +28,8 @@ An answer whose age is equal to its lifetime is stale. Time is counted in whole 
 | `Age` with several values | The first one counts. One that is no number is not read |
 | `Date` that is no date | The time at which the answer came is taken |
 | White space around `=`, or a quote that never ends | Every directive that could be meant counts |
+| No `Date` | The time at which the answer came becomes its `Date`, in the store and for the client |
+| A CR, LF or null inside of a value | It becomes a space |
 
 ## What is kept
 
@@ -43,7 +45,8 @@ An answer whose age is equal to its lifetime is stale. Time is counted in whole 
 - A `Set-Cookie` is kept with its answer by a cache for one user, but the client does not take the
   cookie again from a stored answer.
 
-A user and a password in an address are never stored.
+A user and a password in an address are never stored. They become the header `Authorization`, as in a
+`ZnClient`, unless the request has one already.
 
 ## One user, or many
 
@@ -76,7 +79,7 @@ error. The addresses in `Location` and `Content-Location` go too, when they are 
 server. The same happens when the connection breaks before an answer comes, because the server
 may have done it.
 
-An answer to a `GET` that was sent before that is not kept when it comes after it.
+An answer to a `GET` or a `POST` that was sent before that is not kept when it comes after it.
 
 ## Old answers
 
@@ -93,9 +96,9 @@ reached, an answer that cannot be read, or a status 500, 502, 503 or 504.
 
 ## Requests
 
-`no-store` in a request sends it on, and changes nothing in the store. `only-if-cached` gets 504
-when there is nothing to give. `max-age`, `min-fresh`, `max-stale` and `no-cache` do what the RFC
-says. `Pragma: no-cache` is `no-cache` when there is no `Cache-Control`.
+`no-store` in a `GET` or `HEAD` sends it on, and changes nothing in the store. `only-if-cached`
+gets 504 when there is nothing to give. `max-age`, `min-fresh`, `max-stale` and `no-cache` do what
+the RFC says. `Pragma: no-cache` is `no-cache` when there is no `Cache-Control`.
 
 A `GET` with a content is sent on, and its answer is not kept: the content could change the
 answer, and it is no part of the address.

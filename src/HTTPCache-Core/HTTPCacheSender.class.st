@@ -45,9 +45,10 @@ HTTPCacheSender >> initialize [
 
 { #category : 'sending' }
 HTTPCacheSender >> send: aRequest [
+	"The address after the origin is not decoded: it can have any bytes."
 
 	| stream wire response |
-	stream := self connectTo: aRequest url asZnUrl.
+	stream := self connectTo: aRequest origin asZnUrl.
 	wire := HTTPCacheWire on: stream.
 	response := [
 		            wire writeRequest: aRequest.

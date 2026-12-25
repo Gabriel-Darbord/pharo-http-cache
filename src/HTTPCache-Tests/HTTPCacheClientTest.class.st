@@ -76,6 +76,24 @@ HTTPCacheClientTest >> tearDown [
 ]
 
 { #category : 'tests' }
+HTTPCacheClientTest >> testAccountsInTheAddressAreKeptApart [
+	"With a client that takes the account from the address."
+
+	self answer: [ :request | self text: 'page of ' , request basicAuthentication first cacheControl: 'private, max-age=100' ].
+	2 timesRepeat: [
+			#( 'al' 'bo' ) do: [ :each |
+					| request response |
+					request := ZnRequest get: (self url copyReplaceAll: '//' with: ('//{1}:x@' format: { each })).
+					response := cache executeZinc: request through: [ :sent |
+							            ZnClient new
+								            beOneShot;
+								            get: sent url;
+								            response ].
+					self assert: response contents equals: 'page of ' , each ] ].
+	self assert: count equals: 2
+]
+
+{ #category : 'tests' }
 HTTPCacheClientTest >> testAnyClientOfZincMessages [
 
 	| response |

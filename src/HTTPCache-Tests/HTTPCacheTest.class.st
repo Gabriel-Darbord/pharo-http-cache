@@ -21,6 +21,19 @@ HTTPCacheTest >> testAccountsAreKeptApart [
 ]
 
 { #category : 'tests' }
+HTTPCacheTest >> testAccountsInTheAddressAreKeptApart [
+
+	origin answer: 200 fields: { ('Cache-Control' -> 'max-age=60') } body: 'for Ann'.
+	origin answer: 200 fields: { ('Cache-Control' -> 'max-age=60') } body: 'for Bob'.
+	2 timesRepeat: [
+			#( 'ann:x' 'for Ann' 'bob:y' 'for Bob' ) pairsDo: [ :account :content |
+					| request |
+					request := HTTPCacheRequest method: 'GET' url: ('http://{1}@example.org/page' format: { account }).
+					self assert: (self textOf: (self execute: request)) equals: content ] ].
+	self assertAsked: 2
+]
+
+{ #category : 'tests' }
 HTTPCacheTest >> testAgeFromAnotherCacheCounts [
 
 	self store: 'one' with: {
@@ -43,6 +56,20 @@ HTTPCacheTest >> testAnswerFromBeforeTheInvalidationIsNotKept [
 	(self ask: 'PUT' with: #(  )) contents.
 	self assert: (self textOf: response) equals: 'old'.
 	self assertEmpty: cache store entries
+]
+
+{ #category : 'tests' }
+HTTPCacheTest >> testAnswerWithoutDateGetsOne [
+	"RFC 9110 section 6.6.1: when it is kept and when it is passed on."
+
+	#( 'GET' 'POST' 'OPTIONS' ) do: [ :each |
+			origin answer: 200 fields: #(  ) body: 'one'.
+			self assert: ((self ask: each with: #(  )) fields at: 'Date' ifAbsent: [ nil ]) equals: (self date: 0) ].
+	cache switchOff.
+	origin answer: 200 fields: #(  ) body: 'one'.
+	self assert: (self get fields at: 'Date' ifAbsent: [ nil ]) equals: (self date: 0).
+	origin answer: 200 fields: { ('Date' -> 'yesterday') } body: 'one'.
+	self assert: (self get fields linesAt: 'Date') equals: #( 'yesterday' )
 ]
 
 { #category : 'tests' }
@@ -102,6 +129,35 @@ HTTPCacheTest >> testClockThatWentBack [
 	clock advance: -1000.
 	origin answer: 304 fields: #(  ) body: nil.
 	self assert: self get rule: #clockWentBack
+]
+
+{ #category : 'tests' }
+HTTPCacheTest >> testControlCharactersDoNotEndALine [
+	"A value with a CR can be read as two lines by another program, and could not be written to a folder."
+
+	self store: 'one' with: {
+			('Cache-Control' -> 'max-age=60').
+			('X' -> 'a\b' withCRs) }.
+	self assert: (self get fields at: 'X' ifAbsent: [ nil ]) equals: 'a b'.
+	self assertAsked: 1
+]
+
+{ #category : 'tests' }
+HTTPCacheTest >> testDelayOfTheSecondRequestCounts [
+	"RFC 9111 section 4.2.3: the time that an answer was on its way is a part of its age, also when the request was sent again after a 304 for another content."
+
+	self store: 'one' with: { ('ETag' -> '"a"') }.
+	origin answer: 304 fields: { ('ETag' -> '"b"') } body: nil.
+	origin do: [ :request |
+			clock advance: 30.
+			HTTPCacheResponse
+				status: 200
+				fields: (HTTPCacheFields withAll: {
+							 ('Cache-Control' -> 'max-age=20').
+							 ('Age' -> '5') })
+				body: (HTTPCacheBytesBody on: 'two' asByteArray) ].
+	self assert: self read equals: 'two'.
+	self store: 'three' with: #(  )
 ]
 
 { #category : 'tests' }
@@ -218,6 +274,17 @@ HTTPCacheTest >> testHeadThatIsValidatedRenews [
 	self assert: (self ask: 'HEAD' with: #(  )) status equals: 200.
 	self assert: self read equals: 'one'.
 	self assertAsked: 2
+]
+
+{ #category : 'tests' }
+HTTPCacheTest >> testHeadWithNoStoreLeavesWhatIsStored [
+
+	self store: 'one' with: {
+			('Cache-Control' -> 'max-age=60').
+			('ETag' -> '"a"') }.
+	origin answer: 200 fields: { ('ETag' -> '"b"') } body: nil.
+	self ask: 'HEAD' with: { ('Cache-Control' -> 'no-store') }.
+	self assert: self read equals: 'one'
 ]
 
 { #category : 'tests' }
@@ -441,6 +508,23 @@ HTTPCacheTest >> testPartOfWrongSizeIsNotKept [
 	response := self getWith: { ('Range' -> 'bytes=5-9') }.
 	self assert: (self textOf: response) equals: '567'.
 	self assert: response verdict: #partOfWrongSize.
+	self assertEmpty: cache store entries
+]
+
+{ #category : 'tests' }
+HTTPCacheTest >> testPostThatIsOvertakenIsNotKept [
+	"A PUT is sent and answered while the POST is on its way."
+
+	origin do: [ :request |
+			origin answer: 200 fields: #(  ) body: 'done'.
+			(self ask: 'PUT' with: #(  )) contents.
+			HTTPCacheResponse
+				status: 200
+				fields: (HTTPCacheFields withAll: {
+							 ('Cache-Control' -> 'max-age=100').
+							 ('Content-Location' -> '/page') })
+				body: (HTTPCacheBytesBody on: 'old' asByteArray) ].
+	self assert: (self textOf: (self ask: 'POST' with: #(  ))) equals: 'old'.
 	self assertEmpty: cache store entries
 ]
 

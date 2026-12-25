@@ -98,6 +98,17 @@ HTTPCacheDiskStore >> delete: someNames [
 	^ heads size
 ]
 
+{ #category : 'private - writing' }
+HTTPCacheDiskStore >> deleteFrom: someNames before: aTicket [
+	"Delete the marks and entries of an address that are older. A content without a head can belong to an answer that was asked for later: if not, it is removed when its time comes."
+
+	| old ids |
+	old := someNames select: [ :each | (each isMark or: [ each isHead ]) and: [ each ticket < aTicket ] ].
+	old select: [ :each | each isMark ] thenDo: [ :each | folder delete: each path ].
+	ids := old select: [ :each | each isHead ] thenCollect: [ :each | each id ].
+	self delete: (someNames select: [ :each | ids includes: each id ])
+]
+
 { #category : 'private - folder' }
 HTTPCacheDiskStore >> directoriesDo: aBlock [
 	"Give the names of the directories with entries."
@@ -177,20 +188,22 @@ HTTPCacheDiskStore >> initialize [
 ]
 
 { #category : 'removing' }
-HTTPCacheDiskStore >> invalidate: aUrl [
-	"The mark goes first. So what another image writes after I listed the files is known to be outdated. A content without a head can belong to an answer that was asked for later: if not, it is removed when its time comes."
+HTTPCacheDiskStore >> invalidate: aUrl since: aTicket [
+	"The mark goes first. So what another image writes after I listed the files is known to be outdated."
 
-	| mark names ids |
+	| mark next names |
 	mark := HTTPCacheMarkName key: (self keyFor: aUrl) ticket: self ticket.
+	next := self ticket.
 	self try: [
 			self prepare.
 			folder
 				ensureDirectory: (mark path first: 2);
 				write: #[  ] to: mark path ].
-	names := self namesFor: aUrl.
-	names select: [ :each | each isMark and: [ each ticket < mark ticket ] ] thenDo: [ :each | folder delete: each path ].
-	ids := names select: [ :each | each isHead and: [ each ticket < mark ticket ] ] thenCollect: [ :each | each id ].
-	self delete: (names select: [ :each | ids includes: each id ])
+	names := (self namesFor: aUrl) reject: [ :each | each path = mark path ].
+	self deleteFrom: names before: mark ticket.
+	^ (self isOutdated: aTicket among: names)
+		  ifTrue: [ aTicket ]
+		  ifFalse: [ next ]
 ]
 
 { #category : 'private - writing' }

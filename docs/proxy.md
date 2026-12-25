@@ -46,9 +46,15 @@ with `Vary: Cookie`. A cache cannot see it.
 
 ## What it changes
 
-It passes on any method, any status and the bytes as they came, interim answers such as 103
-included. It adds `Age` and `Cache-Status` to an answer, and `Via` to a request. When the origin
-cannot be reached, the client gets 502, or an old answer if that is allowed.
+It passes on any method, any address, any status and the bytes of a content as they came, interim
+answers such as 103 included. A content that comes slowly, such as a stream of events, is passed on
+part by part.
+
+It adds `Age` and `Cache-Status` to an answer, a `Date` when there is none, and `Via` to a request. A
+CR or null inside of a header becomes a space, because another program could read it as the end of a
+line.
+
+When the origin cannot be reached, the client gets 502, or an old answer if that is allowed.
 
 ## How many clients
 

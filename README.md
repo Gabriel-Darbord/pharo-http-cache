@@ -79,7 +79,8 @@ are never written. [The page about the folder](docs/disk.md#secrets) says more.
 [Superluminal](https://github.com/ba-st/Superluminal) also has a cache, `ExpiringCache`, behind
 its client for REST APIs. Take Superluminal when you write such a client: it also decodes the
 answers, chooses media types, keeps a pool of connections, and can share its cache
-between machines with memcached. It runs on Pharo 11 and 12, and on GemStone.
+between machines with memcached. It runs on Pharo 11, 12 and 13, and
+on GemStone.
 
 Take this cache when a program uses `ZnClient` or another client and should stay as it is, when
 the answers must be there after a restart, or when the server uses more of the RFC than

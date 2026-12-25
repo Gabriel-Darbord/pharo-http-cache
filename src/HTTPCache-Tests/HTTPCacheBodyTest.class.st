@@ -25,6 +25,38 @@ HTTPCacheBodyTest >> testChunked [
 ]
 
 { #category : 'tests' }
+HTTPCacheBodyTest >> testConnectionGivesWhatHasCome [
+	"With both classes that Zinc can use for a connection."
+
+	{
+		SocketStream.
+		ZdcSocketStream } do: [ :each |
+			| listener sender receiver block |
+			listener := Socket newTCP.
+			sender := Socket newTCP.
+			[
+				listener listenOn: 0 backlogSize: 4 interface: NetNameResolver loopBackAddress.
+				sender connectTo: NetNameResolver loopBackAddress port: listener localPort.
+				receiver := (each on: (listener waitForAcceptFor: 5))
+					            binary;
+					            timeout: 5;
+					            yourself.
+				block := ByteArray new: 100000.
+				#( 'one' 'three' ) do: [ :text |
+						sender sendData: text.
+						self assert: (receiver readAvailableInto: block startingAt: 11 count: block size - 10) equals: text size.
+						self assert: (block copyFrom: 11 to: 10 + text size) asString equals: text ].
+				sender sendData: 'last'.
+				sender closeAndDestroy.
+				self assert: (receiver readAvailableInto: block startingAt: 1 count: 3) equals: 3.
+				self assert: (receiver readAvailableInto: block startingAt: 1 count: 3) equals: 1.
+				self assertEmpty: (HTTPCacheUntilCloseBody on: receiver) upToEnd ] ensure: [
+					receiver ifNotNil: [ receiver close ].
+					sender destroy.
+					listener destroy ] ]
+]
+
+{ #category : 'tests' }
 HTTPCacheBodyTest >> testEndActionRunsOnce [
 
 	| log body |

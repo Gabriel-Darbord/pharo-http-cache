@@ -209,7 +209,7 @@ HTTPCacheClient >> send: aRequest of: aCall [
 						self logIgnoringExceptionOnReusedConnection: error.
 						self closeConnection ] ].
 	self closeConnection.
-	self newConnectionTo: aRequest url asZnUrl.
+	self newConnectionTo: aRequest origin asZnUrl.
 	^ self transmit: aRequest
 ]
 
@@ -219,7 +219,7 @@ HTTPCacheClient >> sendAlone: aRequest [
 
 	^ self withDynamicVariablesDo: [
 			  self around: #withTimeoutDo: do: [
-					  self newConnectionTo: aRequest url asZnUrl.
+					  self newConnectionTo: aRequest origin asZnUrl.
 					  self transmit: aRequest ] ]
 ]
 
@@ -233,7 +233,7 @@ HTTPCacheClient >> transmit: aRequest [
 	answer := [
 		          wire writeRequest: aRequest.
 		          wire readResponseTo: aRequest ] ifCurtailed: [ self closeConnection ].
-	self receiveCookiesOf: answer from: aRequest url asZnUrl.
+	self receiveCookiesOf: answer from: aRequest origin asZnUrl.
 	answer body ifNil: [ wire keepsConnection ifFalse: [ self closeConnection ] ] ifNotNil: [ :body |
 			isReceiving := true.
 			body endAction: [ :isComplete |

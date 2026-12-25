@@ -79,8 +79,15 @@ HTTPCacheFields >> = anObject [
 
 { #category : 'adding' }
 HTTPCacheFields >> add: aName value: aValue [
+	"RFC 9110 section 5.5: a CR, LF or null in a value is dangerous, because another program can read it as the end of the line. Each becomes a space."
 
-	lines add: aName -> aValue
+	lines add: aName -> ((aValue anySatisfy: [ :each | self isForbidden: each ])
+			 ifTrue: [
+					 aValue collect: [ :each |
+							 (self isForbidden: each)
+								 ifTrue: [ Character space ]
+								 ifFalse: [ each ] ] ]
+			 ifFalse: [ aValue ])
 ]
 
 { #category : 'accessing' }
@@ -126,6 +133,12 @@ HTTPCacheFields >> initialize [
 
 	super initialize.
 	lines := OrderedCollection new
+]
+
+{ #category : 'private' }
+HTTPCacheFields >> isForbidden: aCharacter [
+
+	^ #( 0 10 13 ) includes: aCharacter asInteger
 ]
 
 { #category : 'accessing' }

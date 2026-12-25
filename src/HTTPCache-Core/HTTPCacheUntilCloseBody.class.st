@@ -39,9 +39,14 @@ HTTPCacheUntilCloseBody >> readSome: aByteArray startingAt: start count: count [
 
 	| read |
 	isExhausted ifTrue: [ ^ 0 ].
-	read := [ stream readInto: aByteArray startingAt: start count: count ]
+	read := [
+		        self
+			        read: aByteArray
+			        startingAt: start
+			        count: count
+			        from: stream ]
 		        on: ConnectionClosed
 		        do: [ :closed | closed return: 0 ].
-	isExhausted := read < count.
+	isExhausted := read = 0.
 	^ read
 ]

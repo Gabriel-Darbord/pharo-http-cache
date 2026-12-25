@@ -88,7 +88,6 @@ HTTPCacheExchange >> entryFrom: aResponse requestTime: seconds [
 
 	| entry fields |
 	fields := cache policy storableFieldsOf: aResponse.
-	(fields includes: 'Date') ifFalse: [ fields add: 'Date' value: (HTTPCacheDate print: cache now) ].
 	entry := HTTPCacheEntry new
 		         id: HTTPCacheEntry newId;
 		         url: request url;
@@ -223,16 +222,18 @@ HTTPCacheExchange >> giveStale: anEntry reason: aReason [
 ]
 
 { #category : 'private - running' }
-HTTPCacheExchange >> invalidateFor: aResponse [
-	"The addresses that the answer names go too, but only those of the same origin: a server must not empty the cache of another."
+HTTPCacheExchange >> invalidateFor: aResponse since: aTicket [
+	"The addresses that the answer names go too, but only those of the same origin: a server must not empty the cache of another. Answer the ticket with which the answer itself can be stored."
 
-	| urls |
+	| urls ticket |
 	urls := OrderedCollection with: request url.
 	#( 'Location' 'Content-Location' ) do: [ :name |
 			(aResponse fields linesAt: name) do: [ :value |
-				(request resolve: value) ifNotNil: [ :url | (request isSameOrigin: url) ifTrue: [ urls add: url ] ] ] ].
-	urls do: [ :each | cache store invalidate: each ].
-	event note: (HTTPCacheReason rule: #invalidated detail: (' ' join: urls))
+				(request resolve: value) ifNotNil: [ :url | (request isSameOrigin: url) ifTrue: [ urls addIfNotPresent: url ] ] ] ].
+	ticket := cache store invalidate: request url since: aTicket.
+	urls allButFirstDo: [ :each | cache store invalidate: each ].
+	event note: (HTTPCacheReason rule: #invalidated detail: (' ' join: urls)).
+	^ ticket
 ]
 
 { #category : 'private - fetching' }
@@ -274,9 +275,9 @@ HTTPCacheExchange >> land [
 
 { #category : 'private - fetching' }
 HTTPCacheExchange >> learnFromHead: aResponse requestTime: seconds [
-	"RFC 9111 section 4.3.5: an answer to HEAD with the validators of a stored answer renews it, and one with others says that it is outdated. One without validators proves nothing, so it does not renew."
+	"RFC 9111 section 4.3.5: an answer to HEAD with the validators of a stored answer renews it, and one with others says that it is outdated. One without validators proves nothing, so it does not renew. A request with no-store changes nothing."
 
-	aResponse status = 200 ifFalse: [ ^ self ].
+	(aResponse status ~= 200 or: [ request directives includes: 'no-store' ]) ifTrue: [ ^ self ].
 	(cache store entriesFor: request url) select: [ :each | each matches: request ] thenDo: [ :each |
 			(each hasSameValidatorsAs: aResponse)
 				ifTrue: [ self renewFromHead: each with: aResponse requestTime: seconds ]
@@ -365,9 +366,7 @@ HTTPCacheExchange >> renew: anEntry with: aResponse ticket: aTicket requestTime:
 
 	| renewed verdict |
 	aResponse close.
-	(anEntry isNamedBy: aResponse) ifFalse: [
-			cache store remove: anEntry.
-			^ self keep: (self send: request) ticket: aTicket requestTime: cache now ].
+	(anEntry isNamedBy: aResponse) ifFalse: [ ^ self sendAgainWithout: anEntry ticket: aTicket ].
 	renewed := self renew: anEntry with: aResponse requestTime: seconds.
 	event note: (HTTPCacheReason rule: #validated).
 	verdict := cache policy verdictOn: renewed to: request asGet.
@@ -418,11 +417,23 @@ HTTPCacheExchange >> selectorsOf: anEntry by: someNames [
 
 { #category : 'private - running' }
 HTTPCacheExchange >> send: aRequest [
+	"An answer without a Date gets the time at which it came, when it is kept and when it is passed on (RFC 9110 section 6.6.1)."
 
 	| response |
 	response := network send: aRequest.
+	(response fields includes: 'Date') ifFalse: [ response fields add: 'Date' value: (HTTPCacheDate print: cache now) ].
 	event forwardStatus: response status.
 	^ response
+]
+
+{ #category : 'private - fetching' }
+HTTPCacheExchange >> sendAgainWithout: anEntry ticket: aTicket [
+	"The age of the answer counts from this second request."
+
+	| seconds |
+	cache store remove: anEntry.
+	seconds := cache now.
+	^ self keep: (self send: request) ticket: aTicket requestTime: seconds
 ]
 
 { #category : 'private - fetching' }
@@ -451,12 +462,13 @@ HTTPCacheExchange >> useAndRenew: aDecision [
 HTTPCacheExchange >> writeThrough [
 	"Any other method goes to the server. When it is not known to be safe, and the server did not refuse it, what is stored for its address goes (RFC 9111 section 4.4). When nobody knows if the server did it, that goes too."
 
-	| response |
+	| ticket response |
 	self decide:
 		(HTTPCacheFetch forwardReason: 'method' reason: (HTTPCacheReason rule: #methodForwarded detail: request method) entry: nil).
 	request isSafe ifTrue: [ ^ self give: (self send: request) ].
+	ticket := cache store ticket.
 	response := [ self send: request ] ifCurtailed: [ cache store invalidate: request url ].
-	response isNonError ifTrue: [ self invalidateFor: response ].
-	request isPost ifTrue: [ ^ self keep: response ticket: cache store ticket requestTime: event time ].
+	response isNonError ifTrue: [ ticket := self invalidateFor: response since: ticket ].
+	request isPost ifTrue: [ ^ self keep: response ticket: ticket requestTime: event time ].
 	^ self give: response
 ]

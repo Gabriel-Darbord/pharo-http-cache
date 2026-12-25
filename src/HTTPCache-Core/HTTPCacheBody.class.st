@@ -95,6 +95,13 @@ HTTPCacheBody >> isBinary [
 	^ true
 ]
 
+{ #category : 'private' }
+HTTPCacheBody >> isConnection: aBinaryStream [
+	"Zinc uses one of these two, and the program can choose which."
+
+	^ (aBinaryStream isKindOf: SocketStream) or: [ aBinaryStream isKindOf: ZdcAbstractSocketStream ]
+]
+
 { #category : 'testing' }
 HTTPCacheBody >> isExhausted [
 	"Is it known, without reading, that there is no more?"
@@ -147,6 +154,15 @@ HTTPCacheBody >> pull: aByteArray startingAt: start count: count [
 	read := self readSome: aByteArray startingAt: start count: count.
 	(read = 0 or: [ self isExhausted ]) ifTrue: [ self finish: true ].
 	^ read
+]
+
+{ #category : 'private' }
+HTTPCacheBody >> read: aByteArray startingAt: start count: count from: aBinaryStream [
+	"A connection gives what has come, so that a slow body is passed on as it comes. Any other stream gives all that was asked for."
+
+	^ (self isConnection: aBinaryStream)
+		  ifTrue: [ aBinaryStream readAvailableInto: aByteArray startingAt: start count: count ]
+		  ifFalse: [ aBinaryStream readInto: aByteArray startingAt: start count: count ]
 ]
 
 { #category : 'reading' }

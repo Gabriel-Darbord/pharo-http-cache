@@ -73,7 +73,12 @@ HTTPCacheChunkedBody >> readSome: aByteArray startingAt: start count: count [
 	isExhausted ifTrue: [ ^ 0 ].
 	chunkRemaining = 0 ifTrue: [ self readChunkSize ].
 	isExhausted ifTrue: [ ^ 0 ].
-	read := HTTPCacheIncomplete during: [ stream readInto: aByteArray startingAt: start count: (count min: chunkRemaining) ].
+	read := HTTPCacheIncomplete during: [
+			        self
+				        read: aByteArray
+				        startingAt: start
+				        count: (count min: chunkRemaining)
+				        from: stream ].
 	read = 0 ifTrue: [ HTTPCacheIncomplete signal: 'The connection closed inside of a chunk' ].
 	chunkRemaining := chunkRemaining - read.
 	chunkRemaining = 0 ifTrue: [ self readLine ifNotEmpty: [ HTTPCacheIncomplete signal: 'A chunk is longer than its size' ] ].

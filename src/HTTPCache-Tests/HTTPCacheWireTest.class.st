@@ -10,6 +10,12 @@ Class {
 }
 
 { #category : 'asking' }
+HTTPCacheWireTest >> requestFrom: someLines [
+
+	^ (HTTPCacheWire on: (String crlf join: someLines) asByteArray readStream) readRequestFor: 'http://example.org'
+]
+
+{ #category : 'asking' }
 HTTPCacheWireTest >> responseFrom: someLines to: aMethod [
 
 	^ (HTTPCacheWire on: (String crlf join: someLines) asByteArray readStream) readResponseTo:
@@ -38,9 +44,55 @@ HTTPCacheWireTest >> testBadAnswers [
 ]
 
 { #category : 'tests' }
+HTTPCacheWireTest >> testBareCarriageReturn [
+	"RFC 9112 section 2.2: it is invalid, or it becomes a space. RFC 9110 section 5.5 says the same of a null."
+
+	| request |
+	request := self requestFrom: {
+			           'GET / HTTP/1.1'.
+			           'X: a\Evil: 1' withCRs.
+			           'Y: b\' withCRs.
+			           ('Z: c?d' copyReplaceAll: '?' with: Character null asString).
+			           ''.
+			           '' }.
+	self assert: (request fields at: 'X' ifAbsent: [ nil ]) equals: 'a Evil: 1'.
+	self assert: (request fields at: 'Y' ifAbsent: [ nil ]) equals: 'b'.
+	self assert: (request fields at: 'Z' ifAbsent: [ nil ]) equals: 'c d'.
+	self deny: (request fields includes: 'Evil').
+	self
+		should: [
+				self requestFrom: {
+						'GET /\x HTTP/1.1' withCRs.
+						''.
+						'' } ]
+		raise: ZnParseError.
+	self
+		assert: (self
+				 responseFrom: {
+						 'HTTP/1.1 200 All\right' withCRs.
+						 ''.
+						 '' }
+				 to: 'GET') reason
+		equals: 'All right'
+]
+
+{ #category : 'tests' }
 HTTPCacheWireTest >> testBodyUntilClose [
 
 	self assert: (self responseFrom: #( 'HTTP/1.1 200 OK' '' 'hello' ) to: 'GET') contents asString equals: 'hello'
+]
+
+{ #category : 'tests' }
+HTTPCacheWireTest >> testEmptyTransferEncoding [
+
+	| request |
+	self assert: (self responseFrom: #( 'HTTP/1.1 200 OK' 'Transfer-Encoding:' '' 'abc' ) to: 'GET') contents asString equals: 'abc'.
+	self
+		assert:
+		(self responseFrom: #( 'HTTP/1.1 200 OK' 'Transfer-Encoding: ,' 'Content-Length: 2' '' 'abc' ) to: 'GET') contents asString
+		equals: 'ab'.
+	request := self requestFrom: #( 'POST / HTTP/1.1' 'Transfer-Encoding:' 'Content-Length: 2' '' 'abc' ).
+	self assert: request body upToEnd asString equals: 'ab'
 ]
 
 { #category : 'tests' }

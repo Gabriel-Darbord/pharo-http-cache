@@ -26,7 +26,7 @@ HTTPCacheMemoryStore >> add: aWriter [
 	"The writer commits."
 
 	mutex critical: [
-			(self isOutdated: aWriter) ifFalse: [
+			(self isOutdated: aWriter ticket for: aWriter entry url) ifFalse: [
 					(self entriesFor: aWriter entry url) select: [ :each | aWriter supersedes: each ] thenDo: [ :each | self remove: each ].
 					self insert: aWriter entry.
 					self makeRoom ] ]
@@ -75,21 +75,26 @@ HTTPCacheMemoryStore >> insert: anEntry [
 ]
 
 { #category : 'removing' }
-HTTPCacheMemoryStore >> invalidate: aUrl [
+HTTPCacheMemoryStore >> invalidate: aUrl since: aTicket [
 	"Only the last invalidations are remembered. A ticket older than those is not good any more."
 
-	mutex critical: [
-			(self entriesFor: aUrl) do: [ :each | self remove: each ].
-			invalidations removeKey: aUrl ifAbsent: [ ].
-			invalidations at: aUrl put: self nextSequence.
-			invalidations size > 1000 ifTrue: [ oldestTicket := invalidations removeKey: invalidations keys first ] ]
+	^ mutex critical: [
+			  | isOutdated |
+			  isOutdated := self isOutdated: aTicket for: aUrl.
+			  (self entriesFor: aUrl) do: [ :each | self remove: each ].
+			  invalidations removeKey: aUrl ifAbsent: [ ].
+			  invalidations at: aUrl put: self nextSequence.
+			  invalidations size > 1000 ifTrue: [ oldestTicket := invalidations removeKey: invalidations keys first ].
+			  isOutdated
+				  ifTrue: [ aTicket ]
+				  ifFalse: [ self ticket ] ]
 ]
 
 { #category : 'private' }
-HTTPCacheMemoryStore >> isOutdated: aWriter [
-	"Was its address invalidated after its request was sent?"
+HTTPCacheMemoryStore >> isOutdated: aTicket for: aUrl [
+	"Was the address invalidated after the request was sent?"
 
-	^ aWriter ticket < oldestTicket or: [ (invalidations at: aWriter entry url ifAbsent: [ 0 ]) > aWriter ticket ]
+	^ aTicket < oldestTicket or: [ (invalidations at: aUrl ifAbsent: [ 0 ]) > aTicket ]
 ]
 
 { #category : 'private' }

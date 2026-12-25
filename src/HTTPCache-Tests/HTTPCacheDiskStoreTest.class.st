@@ -261,10 +261,11 @@ HTTPCacheDiskStoreTest >> testUsedEntryStays [
 
 { #category : 'tests' }
 HTTPCacheDiskStoreTest >> testValueWithALineEndIsNotWritten [
+	"The fields never have one, but a program can give any reason."
 
 	| writer |
 	writer := self writerOn: self store url: 'http://example.org/'.
-	writer entry fields add: 'X' value: 'a' , String crlf , 'Y: b'.
+	writer entry reason: 'a' , String crlf , 'Y: b'.
 	writer commit.
 	self assertEmpty: self store entries.
 	self assertEmpty: (self filesIn: 't')
