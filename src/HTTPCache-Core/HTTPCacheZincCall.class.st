@@ -35,10 +35,14 @@ HTTPCacheZincCall >> bodyFrom: anEntity [
 
 { #category : 'private' }
 HTTPCacheZincCall >> bodyOver: aZnStreamingEntity [
+	"Zinc says that the size of a chunked entity is 0 when nothing of it is read yet, and fills a chunk that was cut with zeros. So I read the chunks myself."
 
+	| stream |
+	stream := aZnStreamingEntity stream.
+	(stream isKindOf: ZnChunkedReadStream) ifTrue: [ ^ HTTPCacheChunkedBody on: stream chunkedStream ].
 	^ aZnStreamingEntity contentLength
-		  ifNil: [ HTTPCacheUntilCloseBody on: aZnStreamingEntity stream ]
-		  ifNotNil: [ :size | HTTPCacheLengthBody on: aZnStreamingEntity stream size: size ]
+		  ifNil: [ HTTPCacheUntilCloseBody on: stream ]
+		  ifNotNil: [ :size | HTTPCacheLengthBody on: stream size: size ]
 ]
 
 { #category : 'private' }

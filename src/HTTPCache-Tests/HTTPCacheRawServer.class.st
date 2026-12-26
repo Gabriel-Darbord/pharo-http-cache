@@ -16,6 +16,15 @@ Class {
 	#tag : 'Support'
 }
 
+{ #category : 'network' }
+HTTPCacheRawServer class >> reset: aSocket [
+	"Close the connection as a server that crashes, or a load balancer that drops it: SO_LINGER with a time of 0 sends a reset in the place of the end. The bytes are a struct linger. Socket>>#destroy would set that option back."
+
+	aSocket
+		primSocket: aSocket socketHandle setOption: 'SO_LINGER' value: #[ 1 0 0 0 0 0 0 0 ];
+		closeAndDestroy
+]
+
 { #category : 'request handling' }
 HTTPCacheRawServer >> executeOneRequestResponseOn: aStream [
 

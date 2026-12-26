@@ -80,6 +80,33 @@ HTTPCacheBodyTest >> testConnectionThatCloses [
 ]
 
 { #category : 'tests' }
+HTTPCacheBodyTest >> testConnectionThatClosesInsideOfAStream [
+	"The stream that Zinc puts around a connection, to remove gzip, knows its own end. It did not come to it."
+
+	self should: [ (HTTPCacheUntilCloseBody on: HTTPCacheDeadStream new) upToEnd ] raise: HTTPCacheIncomplete
+]
+
+{ #category : 'tests' }
+HTTPCacheBodyTest >> testConnectionThatIsReset [
+	"It is an error, also for a body without a size. A close that comes after it, on another connection, is still an end."
+
+	self connectionsDo: [ :sender :receiver |
+			| body |
+			sender sendData: 'hello'.
+			HTTPCacheRawServer reset: sender.
+			body := HTTPCacheUntilCloseBody on: receiver.
+			2 timesRepeat: [ self should: [ body upToEnd ] raise: HTTPCacheIncomplete ].
+			self deny: body isExhausted ].
+	self connectionsDo: [ :sender :receiver |
+			| body |
+			sender sendData: 'hello'.
+			sender closeAndDestroy.
+			body := HTTPCacheUntilCloseBody on: receiver.
+			self assert: body upToEnd asString equals: 'hello'.
+			self assert: body isExhausted ]
+]
+
+{ #category : 'tests' }
 HTTPCacheBodyTest >> testEndActionRunsOnce [
 
 	| log body |

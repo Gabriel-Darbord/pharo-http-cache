@@ -50,12 +50,7 @@ HTTPCacheProxyTest >> get: someHeaders [
 HTTPCacheProxyTest >> putBehindProxy: aBlock [
 	"The block is given the connection of each request to the origin."
 
-	server stop.
-	server := HTTPCacheRawServer on: self freePort.
-	server
-		bindingAddress: NetNameResolver loopBackAddress;
-		onConnection: aBlock;
-		start.
+	self answerConnections: aBlock.
 	proxy originUrl: 'http://127.0.0.1:' , server port printString
 ]
 
@@ -89,6 +84,23 @@ HTTPCacheProxyTest >> tearDown [
 
 	proxy ifNotNil: [ proxy stop ].
 	super tearDown
+]
+
+{ #category : 'tests' }
+HTTPCacheProxyTest >> testAnswerOfAConnectionThatIsResetIsCutToo [
+	"Nothing in such an answer says how long it is. The client must see that something is missing, and the next one gets a new answer."
+
+	self putBehindProxy: [ :stream |
+			[ (stream upTo: 10) size > 1 ] whileTrue.
+			stream
+				nextPutAll: (String crlf join: #( 'HTTP/1.1 200 OK' 'Cache-Control: max-age=600' '' 'one' )) asByteArray;
+				flush.
+			HTTPCacheRawServer reset: stream socket ].
+	2 timesRepeat: [
+			self sendLines: #( 'GET / HTTP/1.1' 'Connection: close' '' '' ) thenDo: [ :response |
+					self assert: response status equals: 200.
+					self should: [ response contents ] raise: HTTPCacheIncomplete ] ].
+	self assert: count equals: 2
 ]
 
 { #category : 'tests' }

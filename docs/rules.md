@@ -45,6 +45,20 @@ An answer whose age is equal to its lifetime is stale. Time is counted in whole 
 - A `Set-Cookie` is kept with its answer by a cache for one user, but the client does not take the
   cookie again from a stored answer.
 
+An answer that was cut is never kept, and reading it signals `HTTPCacheIncomplete`. The cache sees that
+something is missing when:
+
+- fewer bytes came than `Content-Length` said, or the last chunk did not come,
+- an answer that says neither how long it is nor comes in chunks ends with a connection that broke,
+  for example because the server crashed. When the server closed the connection, the answer is
+  complete.
+
+With TLS, one cut cannot be seen in such an answer. A server says goodbye before it closes
+(`close_notify`), and the TLS plugin of the VM does not tell whether it did. So an answer that somebody
+cut by closing the connection counts as complete. A reset is seen with TLS too.
+
+A reset is seen on macOS and on Linux. On Windows this is not checked.
+
 A user and a password in an address are never stored. They become the header `Authorization`, as in a
 `ZnClient`, unless the request has one already. As there, a user without a password is not sent.
 

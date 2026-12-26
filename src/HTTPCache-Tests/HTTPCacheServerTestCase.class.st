@@ -22,6 +22,20 @@ HTTPCacheServerTestCase >> answer: aBlock [
 ]
 
 { #category : 'running' }
+HTTPCacheServerTestCase >> answerConnections: aBlock [
+	"Put a server in the place of the one of Zinc that gives each connection to the block, for what Zinc never sends."
+
+	server stop.
+	server := HTTPCacheRawServer on: self freePort.
+	server
+		bindingAddress: NetNameResolver loopBackAddress;
+		onConnection: [ :stream |
+				count := count + 1.
+				aBlock value: stream ];
+		start
+]
+
+{ #category : 'running' }
 HTTPCacheServerTestCase >> freePort [
 
 	| socket |

@@ -28,6 +28,19 @@ HTTPCacheClientTest >> ask: aZnRequest [
 ]
 
 { #category : 'running' }
+HTTPCacheClientTest >> askStreaming: aZnRequest [
+	"As ask:, with a client that does not read the content. The cache reads it from the connection."
+
+	^ cache executeZinc: aZnRequest through: [ :each |
+			  ZnClient new
+				  streaming: true;
+				  numberOfRetries: 0;
+				  request: each;
+				  execute;
+				  response ]
+]
+
+{ #category : 'running' }
 HTTPCacheClientTest >> breakLastBlockIn: aFolder [
 	"The one body file is the only large file."
 
@@ -357,6 +370,45 @@ HTTPCacheClientTest >> testStreamIsStoredOnceRead [
 	self assert: cache store entries size equals: 1.
 	self assert: (client get: self url) upToEnd equals: bytes.
 	self assert: count equals: 1
+]
+
+{ #category : 'tests' }
+HTTPCacheClientTest >> testStreamOfAnotherClient [
+	"Zinc says that the size of a chunked answer that it did not read is 0."
+
+	{
+		[ :response | response ].
+		[ :response | response setTransferEncodingChunked ].
+		[ :response |
+			response
+				setContentEncodingGzip;
+				setTransferEncodingChunked ] } do: [ :block |
+			cache := HTTPCache inMemory.
+			count := 0.
+			self answer: [ :request |
+					| response |
+					response := self text: 'number ' , count printString cacheControl: 'max-age=60'.
+					block value: response.
+					response ].
+			2 timesRepeat: [ self assert: (self askStreaming: (ZnRequest get: self url)) contents equals: 'number 1' ].
+			self assert: count equals: 1 ]
+]
+
+{ #category : 'tests' }
+HTTPCacheClientTest >> testStreamOfAnotherClientThatIsCut [
+	"In a chunk, between two chunks, and without a size."
+
+	#( #( 'Transfer-Encoding: chunked' '' '9' 'abc' ) #( 'Transfer-Encoding: chunked' '' '3' 'abc' '' )
+	   #( '' 'abc' ) ) do: [ :lines |
+			count := 0.
+			self answerConnections: [ :stream |
+					[ (stream upTo: 10) size > 1 ] whileTrue.
+					stream
+						nextPutAll: (String crlf join: #( 'HTTP/1.1 200 OK' 'Cache-Control: max-age=600' ) , lines) asByteArray;
+						flush.
+					HTTPCacheRawServer reset: stream socket ].
+			2 timesRepeat: [ self should: [ (self askStreaming: (ZnRequest get: self url)) contents ] raise: HTTPCacheIncomplete ].
+			self assert: count equals: 2 ]
 ]
 
 { #category : 'tests' }

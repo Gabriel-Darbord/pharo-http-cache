@@ -76,6 +76,10 @@ response := cache executeZinc: request through: [ :each | http2 execute: each ]
 The block gets a request, sends it, and answers what came. The request is not always yours: the
 cache adds `If-None-Match` or `If-Modified-Since` when it asks whether something has changed.
 
+A `ZnClient` in this block reads the whole answer first. It then does not notice a connection that
+breaks, nor a chunk that was cut, and the cache gets no sign of it. With `streaming: true` in that
+client, the cache reads the answer itself and sees both. `HTTPCache>>newClient` always does.
+
 For anything else, there are two classes without Zinc, `HTTPCacheRequest` and
 `HTTPCacheResponse`:
 

@@ -56,6 +56,10 @@ line.
 
 When the origin cannot be reached, the client gets 502, or an old answer if that is allowed.
 
+When the connection to the origin breaks in the middle of an answer, the proxy breaks off its answer
+too, so the client sees that something is missing. [The rules](rules.md#what-is-kept) say what the
+proxy can see.
+
 ## How many clients
 
 It takes 32 connections at the same time, as Zinc does by default, and answers 503 to one more.
