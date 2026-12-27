@@ -140,7 +140,9 @@ outside, about twenty times a second. At the end, another image reads all that i
 may be broken, and the size may never be over the limit.
 
 Then the same is done with files that are cut or changed after each kill, as after a loss of power.
-Now an image may say that a content is lost, but may give nothing that is wrong.
+Now an image may say that a content is lost, but may give nothing that is wrong. At the end, every
+content that is a file of its own is damaged, and the image that reads all that is stored must say
+that some are lost.
 
 The clock of these images runs 60 times faster, so that what killed ones leave is removed while the
 check runs. Sometimes the folder is full of it all the same, and an answer is not kept. This is

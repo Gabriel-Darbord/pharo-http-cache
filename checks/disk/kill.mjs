@@ -9,7 +9,9 @@
 //
 // With DAMAGE=1 in the environment, some files are also cut or changed after each kill, as
 // when the computer itself loses power. An image can then say that a content is lost, but
-// must never give what is wrong.
+// must never give what is wrong. While they run they meet a damaged content only by chance, and
+// mostly ask for it again without a word. So at the end every content that is a file of its own
+// is damaged, and the image that reads all that is stored has to say that some are lost.
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -57,13 +59,13 @@ const measure = () => {
   return [...sizes.values()].reduce((a, b) => a + b, 0)
 }
 
-// Cut the end of one stored file in ten, or change one byte of it. It becomes another file, so
-// that who reads it at this moment reads what was written.
+// Cut the end of stored files, or change one byte of them. Each becomes another file, so that who
+// reads it at this moment reads what was written.
 let damaged = 0
-const damage = () => {
+const damage = (kind, chance) => {
   for (const each of fs.readdirSync(folder, { recursive: true })) {
     const name = path.join(folder, each)
-    if (!/\.[be]$/.test(name) || Math.random() > 0.1) continue
+    if (!kind.test(name) || Math.random() >= chance) continue
     try {
       let bytes = fs.readFileSync(name)
       const place = Math.floor(Math.random() * bytes.length)
@@ -102,11 +104,12 @@ for (let i = 0; i < Number(count); i++) {
   await sleep(100 + Math.random() * 900)
   running[turn].child.kill('SIGKILL')
   if (await running[turn].exit !== 'SIGKILL') throw new Error('Pharo ended before it was killed')
-  if (process.env.DAMAGE) damage()
+  if (process.env.DAMAGE) damage(/\.[be]$/, 0.1)
   running[turn] = start(turn, 'run: 3')
 }
 await Promise.all(running.map(each => said(each, 'counts')))
 for (const each of running) { each.child.kill('SIGKILL'); await each.exit }
+if (process.env.DAMAGE) damage(/\.b$/, 1)
 const audit = start(0, 'audit')
 const status = await audit.exit
 clearInterval(timer)
@@ -117,16 +120,19 @@ const lines = reports.flatMap(report => fs.readFileSync(report, 'utf8').split('\
 const isFull = line => line.includes('failure: There is no room')
 const full = reports.filter(report => fs.readFileSync(report, 'utf8').split('\n').some(isFull)).length
 const broken = lines.filter(line => line.startsWith('broken') || (line.includes('failure:') && !isFull(line)))
-const totals = {}
-for (const report of reports) {
+const countsIn = report => {
   const last = fs.readFileSync(report, 'utf8').split('\n').filter(line => line.startsWith('counts')).at(-1) ?? ''
-  for (const [, name, value] of last.matchAll(/(\w+)=(\d+)/g)) totals[name] = (totals[name] ?? 0) + Number(value)
+  return [...last.matchAll(/(\w+)=(\d+)/g)].map(([, name, value]) => [name, Number(value)])
 }
+const totals = {}
+for (const [name, value] of reports.flatMap(countsIn)) totals[name] = (totals[name] ?? 0) + value
+const { entries = 0, lost = 0 } = Object.fromEntries(countsIn(audit.report))
 console.log(`${count} images killed, and 2 at the end; ${left.size} files were left half done`)
 if (process.env.DAMAGE) console.log(`${damaged} files damaged`)
 console.log(`in the images: ${Object.entries(totals).map(each => each.join(' ')).join(', ')}`)
+console.log(`at the end: ${entries} entries read, ${lost} of them lost`)
 console.log(`largest size ${largest} of ${LIMIT} bytes, measured ${measured} times`)
 console.log(`${full} images did not keep an answer once, because there was no room`)
 console.log(`${broken.length} broken`)
 broken.slice(0, 20).forEach(line => console.log(line))
-process.exitCode = broken.length === 0 && largest <= LIMIT && status === 0 && totals.entries > 0 && (process.env.DAMAGE ? damaged > 0 && totals.lost > 0 : !totals.lost) ? 0 : 1
+process.exitCode = broken.length === 0 && largest <= LIMIT && status === 0 && entries > 0 && (process.env.DAMAGE ? lost > 0 : !totals.lost) ? 0 : 1
