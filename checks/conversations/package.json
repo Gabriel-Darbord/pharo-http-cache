@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "description": "The second cache that the conversations are compared with",
+  "type": "module",
+  "dependencies": {
+    "undici": "8.12.3"
+  }
+}
