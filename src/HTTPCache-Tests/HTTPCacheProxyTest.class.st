@@ -203,6 +203,29 @@ HTTPCacheProxyTest >> testOldClientSeesThatTheProxyStops [
 ]
 
 { #category : 'tests' }
+HTTPCacheProxyTest >> testOldClientThatGoesAwayLeavesNoSocket [
+	"A socket that is closed and not destroyed keeps three semaphores, and the image ends when there are none left."
+
+	| socket tries |
+	self putBehindProxy: [ :stream |
+			[ (stream upTo: 10) size > 1 ] whileTrue.
+			stream nextPutAll: (String crlf join: #( 'HTTP/1.1 200 OK' '' '' )) asByteArray.
+			[
+				[
+					stream
+						nextPutAll: (ByteArray new: 10000);
+						flush ] repeat ]
+				on: NetworkError
+				do: [ :error | error return ] ].
+	self sendLines: #( 'GET / HTTP/1.0' '' '' ) thenDo: [ :response |
+			self assert: (response body next: 3) equals: #[ 0 0 0 ].
+			socket := proxy connections first socket ].
+	tries := 0.
+	[ socket socketHandle isNil or: [ (tries := tries + 1) > 100 ] ] whileFalse: [ 50 milliSeconds wait ].
+	self assert: socket socketHandle isNil
+]
+
+{ #category : 'tests' }
 HTTPCacheProxyTest >> testOneConnectionTooManyIsRefused [
 
 	| client |
