@@ -136,13 +136,16 @@ The tests of the image find these faults too.
 Two images read, write, renew and invalidate in one folder with a limit of 8 MB. One of them after
 the other gets `SIGKILL` at a random moment, and starts again. Each content can be computed from its
 headers, so an image sees each byte that is wrong. The size of the folder is measured from
-outside, about twenty times a second. At the end, another image reads all that is stored. No entry
-may be broken, and the size may never be over the limit.
+outside, about twenty times a second. After the last kill, another image reads all that is stored.
+No entry may be broken, and the size may never be over the limit.
+
+At that moment the folder can be full of what killed images were writing, with no entry left. So two
+images run on until that is removed, and all is read once more. Now there must be entries.
 
 Then the same is done with files that are cut or changed after each kill, as after a loss of power.
-Now an image may say that a content is lost, but may give nothing that is wrong. At the end, every
-content that is a file of its own is damaged, and the image that reads all that is stored must say
-that some are lost.
+Now an image may say that a content is lost, but may give nothing that is wrong. Before all is
+read for the last time, every content that is a file of its own is damaged, and the image that reads
+must say that some are lost.
 
 The clock of these images runs 60 times faster, so that what killed ones leave is removed while the
 check runs. Sometimes the folder is full of it all the same, and an answer is not kept. This is
