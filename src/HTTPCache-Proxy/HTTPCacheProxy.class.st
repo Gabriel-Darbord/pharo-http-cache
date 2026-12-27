@@ -63,7 +63,7 @@ HTTPCacheProxy >> cache: aCache [
 
 { #category : 'request handling' }
 HTTPCacheProxy >> executeOneRequestResponseOn: stream [
-	"Answer true when the connection is to be closed. A body that breaks on its way closes it: the client then sees that the answer is not whole."
+	"Answer true when the connection is to be closed. A body that breaks on its way closes it: the client then sees that the answer is not whole. See give:to:on: for how a client of HTTP/1.0 does."
 
 	| wire request |
 	wire := HTTPCacheWire on: stream.
@@ -91,9 +91,14 @@ HTTPCacheProxy >> failure: aStatus text: aString [
 
 { #category : 'private' }
 HTTPCacheProxy >> give: aResponse to: aRequest on: aWire [
-	"When the client goes away, what was not read is closed and not kept."
+	"When the client goes away, what was not read is closed and not kept. For a client of HTTP/1.0 an answer without a size ends when the connection does, so only a reset can say that it was cut."
 
-	[ aWire writeResponse: aResponse to: aRequest ] ensure: [ aResponse close ]
+	| write |
+	write := [ aWire writeResponse: aResponse to: aRequest ].
+	[
+		aWire isOldPeer
+			ifTrue: [ aWire stream socket resetUnlessDone: write ]
+			ifFalse: [ write value ] ] ensure: [ aResponse close ]
 ]
 
 { #category : 'initialization' }

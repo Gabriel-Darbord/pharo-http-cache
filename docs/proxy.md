@@ -58,7 +58,9 @@ When the origin cannot be reached, the client gets 502, or an old answer if that
 
 When the connection to the origin breaks in the middle of an answer, the proxy breaks off its answer
 too, so the client sees that something is missing. [The rules](rules.md#what-is-kept) say what the
-proxy can see.
+proxy can see. For a client that asks with HTTP/1.0, an answer without a size ends when the connection
+does. So the proxy resets the connection when such an answer is cut, also when the proxy itself is
+stopped or killed.
 
 ## How many clients
 

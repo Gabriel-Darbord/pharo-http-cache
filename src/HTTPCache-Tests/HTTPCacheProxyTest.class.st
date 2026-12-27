@@ -13,6 +13,19 @@ Class {
 }
 
 { #category : 'running' }
+HTTPCacheProxyTest >> answerOldClientWith: someLines thenDo: aBlock [
+	"Ask with HTTP/1.0, where an answer without a size ends when the connection does. The origin sends these lines and closes its connection. The block is given the answer."
+
+	self putBehindProxy: [ :stream |
+			[ (stream upTo: 10) size > 1 ] whileTrue.
+			stream nextPutAll: (String crlf join: #( 'HTTP/1.1 200 OK' 'Cache-Control: max-age=600' ) , someLines) asByteArray ].
+	self sendLines: #( 'GET / HTTP/1.0' '' '' ) thenDo: [ :response |
+			self assert: response status equals: 200.
+			#( 'Content-Length' 'Transfer-Encoding' ) do: [ :each | self deny: (response fields includes: each) ].
+			aBlock value: response ]
+]
+
+{ #category : 'running' }
 HTTPCacheProxyTest >> assert: aLine isPassedOnAs: anotherLine [
 	"Compare the request line that a client sends with the one that the origin gets."
 
@@ -155,6 +168,38 @@ HTTPCacheProxyTest >> testLargeBodyIsPassedOn [
 	bytes := ByteArray new: 1000000 withAll: 7.
 	self answer: [ :request | ZnResponse ok: (ZnEntity bytes: bytes) ].
 	self assert: (self get: #(  )) contents equals: bytes
+]
+
+{ #category : 'tests' }
+HTTPCacheProxyTest >> testOldClientGetsAWholeAnswer [
+
+	#( #( '' 'abc' ) #( 'Transfer-Encoding: chunked' '' '3' 'abc' '0' '' '' ) ) do: [ :lines |
+		self answerOldClientWith: lines thenDo: [ :response | self assert: response contents asString equals: 'abc' ] ]
+]
+
+{ #category : 'tests' }
+HTTPCacheProxyTest >> testOldClientSeesThatAnAnswerIsCut [
+
+	#( #( 'Transfer-Encoding: chunked' '' '9' 'abc' ) #( 'Transfer-Encoding: chunked' '' '3' 'abc' '' ) ) do: [ :lines |
+		self answerOldClientWith: lines thenDo: [ :response | self should: [ response contents ] raise: HTTPCacheIncomplete ] ]
+]
+
+{ #category : 'tests' }
+HTTPCacheProxyTest >> testOldClientSeesThatTheProxyStops [
+
+	| isRead |
+	isRead := Semaphore new.
+	self putBehindProxy: [ :stream |
+			[ (stream upTo: 10) size > 1 ] whileTrue.
+			stream
+				nextPutAll: (String crlf join: #( 'HTTP/1.1 200 OK' '' 'one' )) asByteArray;
+				flush.
+			isRead waitTimeoutSeconds: 5 ].
+	self sendLines: #( 'GET / HTTP/1.0' '' '' ) thenDo: [ :response |
+			self assert: (response body next: 3) asString equals: 'one'.
+			proxy stop.
+			self should: [ response contents ] raise: HTTPCacheIncomplete.
+			isRead signal ]
 ]
 
 { #category : 'tests' }

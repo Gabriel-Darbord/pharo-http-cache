@@ -214,6 +214,12 @@ HTTPCacheWire >> readResponseTo: aRequest [
 	^ response
 ]
 
+{ #category : 'accessing' }
+HTTPCacheWire >> stream [
+
+	^ stream
+]
+
 { #category : 'private - writing' }
 HTTPCacheWire >> targetOf: aRequest [
 	"A proxy that the settings of the image name wants the whole address, unless the way goes through a tunnel."
