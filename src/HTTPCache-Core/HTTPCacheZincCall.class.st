@@ -34,6 +34,28 @@ HTTPCacheZincCall >> bodyFrom: anEntity [
 ]
 
 { #category : 'private' }
+HTTPCacheZincCall >> bodyOf: anExchange response: aZnResponse [
+	"A fallback to HTTP/1.1 uses its own connection. On HTTP/2 only gzip needs the decoder Zinc started when it read the headers."
+
+	| stream body |
+	stream := anExchange stream.
+	(stream isNil or: [ stream hasAnswer not ]) ifTrue: [
+			^ (self bodyFrom: aZnResponse entity)
+				  endAction: [ :complete | anExchange cancel ];
+				  yourself ].
+	(aZnResponse headers at: 'Content-Encoding' ifAbsent: [ '' ]) = 'gzip' ifFalse: [ ^ HTTPCacheHTTP2Body on: stream ].
+	body := self bodyFrom: aZnResponse entity.
+	body endAction: [ :complete |
+			complete
+				ifTrue: [
+						stream atEnd ifFalse: [
+								anExchange cancel.
+								HTTPCacheIncomplete signal: 'Bytes after the gzip content' ] ]
+				ifFalse: [ anExchange cancel ] ].
+	^ body
+]
+
+{ #category : 'private' }
 HTTPCacheZincCall >> bodyOver: aZnStreamingEntity [
 	"Zinc says that the size of a chunked entity is 0 when nothing of it is read yet, and fills a chunk that was cut with zeros. So I read the chunks myself."
 
@@ -131,6 +153,12 @@ HTTPCacheZincCall >> request [
 { #category : 'converting' }
 HTTPCacheZincCall >> responseFrom: aZnResponse to: aRequest [
 
+	^ self responseFrom: aZnResponse to: aRequest body: [ self bodyFrom: aZnResponse entity ]
+]
+
+{ #category : 'private' }
+HTTPCacheZincCall >> responseFrom: aZnResponse to: aRequest body: aBlock [
+
 	| response fields |
 	fields := (self fieldsFrom: aZnResponse headers) withoutHopByHop.
 	response := HTTPCacheResponse status: aZnResponse code fields: fields body: nil.
@@ -138,7 +166,46 @@ HTTPCacheZincCall >> responseFrom: aZnResponse to: aRequest [
 	(self isAboutDecodedContent: fields to: aRequest) ifTrue: [
 			fields removeAll: #( 'Content-Encoding' 'Content-Length' ).
 			self weakenEntityTagOf: fields ].
-	(aRequest isHead or: [ response neverHasBody ]) ifFalse: [ response body: (self bodyFrom: aZnResponse entity) ].
+	(aRequest isHead or: [ response neverHasBody ]) ifFalse: [ response body: aBlock value ].
+	^ response
+]
+
+{ #category : 'private' }
+HTTPCacheZincCall >> send: aRequest through: anH2Client [
+
+	| exchange response answer |
+	exchange := anH2Client executeAsync: (self znRequestFor: aRequest).
+	^ [
+		  response := exchange response.
+		  answer := self responseFrom: response to: aRequest body: [ self bodyOf: exchange response: response ].
+		  (answer body isNil and: [ response hasEntity ]) ifTrue: [ exchange cancel ].
+		  answer ] ifCurtailed: [ exchange cancel ]
+]
+
+{ #category : 'running' }
+HTTPCacheZincCall >> streamWith: aCache through: anH2Client [
+
+	| answer |
+	answer := aCache execute: request through: [ :each | self send: each through: anH2Client ].
+	^ [ self streamingResponseFrom: answer ] ifCurtailed: [ answer close ]
+]
+
+{ #category : 'converting' }
+HTTPCacheZincCall >> streamingResponseFrom: aResponse [
+	"Give the caller the body itself. Neither a chunk decoder nor a length limit should hide its end or its close."
+
+	| response length |
+	response := ZnResponse new.
+	response statusLine: ((ZnStatusLine code: aResponse status)
+			 reason: aResponse reason;
+			 yourself).
+	aResponse fields namesAndValuesDo: [ :name :value | response headers at: name add: value ].
+	aResponse body ifNotNil: [ :body |
+			length := response contentLength.
+			response entity: ((ZnStreamingEntity type: response headers contentType length: length)
+					 stream: body;
+					 yourself).
+			length ifNil: [ response headers clearContentLength ] ].
 	^ response
 ]
 

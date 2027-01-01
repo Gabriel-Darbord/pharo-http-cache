@@ -3,11 +3,12 @@
 //   node large.mjs MEGABYTES WORK VM IMAGE [ARGUMENT...]
 //
 // The answer goes twice through a proxy with a store on disk, twice through one with a store
-// in memory, which is too small for it, and twice into a streaming client. It fails when a
+// in memory, which is too small for it, and twice into each streaming client. It fails when a
 // byte differs, when the second time does not come from the disk, and when Pharo grew by more
 // than GROWTH.
 import { spawn, execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
+import { createServer as createHTTP2Server, constants } from 'node:http2'
 import fs from 'node:fs'
 import path from 'node:path'
 import { crc32 } from 'node:zlib'
@@ -29,14 +30,15 @@ let checksum = 0
 for (const part of parts()) checksum = crc32(part, checksum)
 
 let asked = 0
-const origin = createServer(async (request, response) => {
+const sendLarge = async (request, response) => {
   asked++
   response.writeHead(200, { 'Content-Length': SIZE, 'Content-Type': 'application/octet-stream', 'Cache-Control': 'max-age=3600', ETag: '"large"' })
   for (const part of parts()) {
     if (!response.write(part)) await new Promise(resolve => response.once('drain', resolve))
   }
   response.end()
-})
+}
+const origin = createServer(sendLarge)
 await new Promise(resolve => origin.listen(0, '127.0.0.1', resolve))
 const url = `http://localhost:${origin.address().port}`
 
@@ -100,18 +102,68 @@ const proxy = async (kind, expected) => {
 await proxy('shared', [1, 0])
 await proxy('memory', [1, 1])
 
-const began = Date.now()
-const askedBefore = asked
-const client = start(`HTTPCacheLargeBody read: '${url}/large' folder: '${path.join(work, 'client')}' megabytes: ${3 * megabytes}`)
-const most = await watch(client, () => client.exit)
-report('client, twice', (Date.now() - began) / 1000, idle, most, 1, askedBefore)
-for (const source of ['server', 'store']) {
-  const line = `read ${SIZE} bytes with checksum ${checksum}, from the ${source}\n`
-  if (!client.said.includes(line)) problems.push(`the client did not say "${line.trim()}" but: ${client.said}`)
+const checkClient = async (name, reader, base, folder) => {
+  const began = Date.now()
+  const askedBefore = asked
+  const client = start(`${reader} read: '${base}' folder: '${path.join(work, folder)}' megabytes: ${3 * megabytes}`)
+  const most = await watch(client, () => client.exit)
+  report(`${name}, twice`, (Date.now() - began) / 1000, idle, most, 1, askedBefore)
+  if (client.child.exitCode !== 0) problems.push(`${name} failed: ${client.said}`)
+  for (const source of ['server', 'store']) {
+    const line = `read ${SIZE} bytes with checksum ${checksum}, from the ${source}\n`
+    if (!client.said.includes(line)) problems.push(`${name} did not say "${line.trim()}" but: ${client.said}`)
+  }
+  fs.rmSync(path.join(work, folder), { recursive: true, force: true })
 }
-
+await checkClient('client', 'HTTPCacheLargeBody', `${url}/large`, 'client')
 origin.close()
+
+// The client must read a prefix before it can ask us to release the rest.
+let other, reset, cancelled
+let sessions = 0
+const http2 = createHTTP2Server((request, response) => {
+  if (request.url === '/large') return sendLarge(request, response)
+  const stream = response.stream
+  const fresh = { 'cache-control': 'max-age=3600' }
+  switch (request.url) {
+    case '/other':
+      other = stream
+      stream.respond(fresh)
+      return stream.write('ab')
+    case '/cancel':
+      if (cancelled) break
+      cancelled = stream
+      stream.respond({ ...fresh, 'content-length': 6 })
+      return stream.write('a')
+    case '/reset':
+      if (reset) break
+      reset = stream
+      // Hold END_STREAM even after all the promised bytes. A reset still invalidates them.
+      stream.respond({ ...fresh, 'content-length': 3 }, { waitForTrailers: true })
+      return stream.write('abc')
+    case '/release':
+      reset.close(constants.NGHTTP2_INTERNAL_ERROR)
+      other.end('cdef')
+      return response.end('ok')
+    case '/stale':
+      if (request.headers['if-none-match'] === '"one"') {
+        response.writeHead(304, { ...fresh, etag: '"one"' })
+        return response.end()
+      }
+      response.writeHead(200, { 'cache-control': 'max-age=0', etag: '"one"' })
+      return response.end('complete')
+    default:
+      throw new Error(`Unexpected request for ${request.url}`)
+  }
+  response.writeHead(200, fresh)
+  response.end('retry')
+})
+http2.on('session', () => { sessions++ })
+await new Promise(resolve => http2.listen(0, '127.0.0.1', resolve))
+await checkClient('HTTP/2 client', 'HTTPCacheHTTP2Check', `http://localhost:${http2.address().port}`, 'http2')
+if (sessions !== 1) problems.push(`HTTP/2 used ${sessions} connections`)
+if (cancelled?.rstCode !== constants.NGHTTP2_CANCEL) problems.push('No HTTP/2 cancellation')
+http2.close()
 problems.forEach(each => console.log(`FAILED ${each}`))
 fs.rmSync(path.join(work, 'proxy'), { recursive: true, force: true })
-fs.rmSync(path.join(work, 'client'), { recursive: true, force: true })
 process.exit(problems.length === 0 ? 0 : 1)
