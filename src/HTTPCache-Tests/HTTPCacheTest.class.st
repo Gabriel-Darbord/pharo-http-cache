@@ -695,6 +695,40 @@ HTTPCacheTest >> testStaleWhileRevalidateWithoutBackground [
 ]
 
 { #category : 'tests' }
+HTTPCacheTest >> testStreamHTTP2FromStore [
+	"A hit needs no HTTP/2 client."
+
+	| response |
+	self store: 'abcdef' with: {
+			('Cache-Control' -> 'max-age=60').
+			('Content-Type' -> 'text/plain') }.
+	response := cache streamHTTP2: (ZnRequest get: self url) through: nil.
+	self assert: response code equals: 200.
+	self assert: response contentLength equals: 6.
+	self assert: response contentType asString equals: 'text/plain'.
+	self assert: (response entity stream next: 2) equals: 'ab' asByteArray.
+	response entity close.
+	self assert: self read equals: 'abcdef'
+]
+
+{ #category : 'tests' }
+HTTPCacheTest >> testStreamHTTP2WithoutBody [
+
+	| request response |
+	self store: 'abc' with: {
+			('Cache-Control' -> 'max-age=60').
+			('ETag' -> '"one"') }.
+	response := cache streamHTTP2: (ZnRequest head: self url) through: nil.
+	self assert: response contentLength equals: 3.
+	self deny: response hasEntity.
+	request := ZnRequest get: self url.
+	request headers at: 'If-None-Match' put: '"one"'.
+	response := cache streamHTTP2: request through: nil.
+	self assert: response code equals: 304.
+	self deny: response hasEntity
+]
+
+{ #category : 'tests' }
 HTTPCacheTest >> testSwitchOff [
 
 	self store: 'one' with: { ('Cache-Control' -> 'max-age=60') }.

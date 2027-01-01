@@ -19,6 +19,7 @@
 set -euo pipefail
 
 CACHE_TESTS=9cb211325a46d6708a1531b13537b625d8f58f30
+HTTP2=7cabe82d0617021131a99f7a25ff6ed81f1852d6
 
 checks=${*:-cache-tests conversations kill memory designs}
 pharo=${PHARO:-140}
@@ -229,6 +230,17 @@ check_kill() {
 }
 
 check_memory() {
+	local http2=$cache/http2-$HTTP2
+	if [ ! -d "$http2" ]; then
+		git init -q "$work/http2"
+		git -C "$work/http2" fetch -q --depth 1 https://github.com/Gabriel-Darbord/pharo-http2 "$HTTP2"
+		git -C "$work/http2" checkout -q FETCH_HEAD
+		mv "$work/http2" "$http2"
+	fi
+	within 300 "$vm" --headless "$image" eval --save "Metacello new
+		baseline: 'HTTP2';
+		repository: 'tonel://$http2/src';
+		load: 'client'. true" >"$work/http2.log" || { tail -60 "$work/http2.log" >&2; return 1; }
 	mkdir "$work/memory"
 	within 1800 node "$here/memory/large.mjs" "$megabytes" "$work/memory" "$vm" "$image" --headless
 }

@@ -25,7 +25,7 @@ ends with an error when a check fails, and then says where the logs are.
 | `cache-tests` | Runs [cache-tests](https://github.com/http-tests/cache-tests), the tests that browsers and proxies are compared with. |
 | `conversations` | Plays 20,000 random conversations to this cache and to the one of [undici](https://github.com/nodejs/undici), and compares what they do. |
 | `kill` | Kills an image 200 times while two of them write into one folder. |
-| `memory` | Sends a content of 1 GB through the proxy and into a client, and looks at the memory. |
+| `memory` | Sends 1 GB through the proxy and both streaming clients, and measures memory use. |
 | `designs` | Compares two ways to store on disk, see [the folder](disk.md#why-files). It cannot fail. |
 
 The versions of cache-tests and undici are pinned. Nothing of them is in this repository. Both
@@ -153,10 +153,18 @@ check runs. Sometimes the folder is full of it all the same, and an answer is no
 
 ## Memory
 
-A content of 1 GB goes twice through the proxy with a folder, twice through the proxy in memory, and
-twice into a client that streams. Checksums must be equal, and the second time nothing is
-fetched from the server when the cache could keep it. The memory of the image may not grow by more
-than 200 MB.
+A content of 1 GB goes twice through the proxy with a folder, twice through the proxy in memory,
+and twice into each of two streaming clients, Zinc and HTTP/2. Checksums must be equal.
+When the cache could keep the answer, the second read must leave the server alone.
+The memory of the image may not grow by more than 200 MB.
+
+Only this check loads [pharo-http2](https://github.com/Gabriel-Darbord/pharo-http2).
+On one connection the server holds back bytes, sees a cancellation, resets streams after
+their declared lengths and lets another finish. A waiting reader must fetch a complete
+replacement. The server also answers a conditional request with 304.
+
+An answer known to exceed the entry limit must leave no reader waiting. The check also
+asks for a stale answer after a reset before the headers and again after the server stops.
 
 ## In CI
 

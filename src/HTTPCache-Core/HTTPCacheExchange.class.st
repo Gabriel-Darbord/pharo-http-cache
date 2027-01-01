@@ -112,7 +112,7 @@ HTTPCacheExchange >> fetch: aDecision [
 	ticket := cache store ticket.
 	requestTime := cache now.
 	response := [ self send: (aDecision requestFrom: request) ]
-		            on: NetworkError , ZnParseError
+		            on: network errors
 		            do: [ :error |
 			            (self staleReasonFor: aDecision)
 				            ifNil: [ error pass ]

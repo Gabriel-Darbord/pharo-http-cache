@@ -289,6 +289,13 @@ HTTPCache >> store: aStore [
 		isShared: policy isShared
 ]
 
+{ #category : 'answering' }
+HTTPCache >> streamHTTP2: aZnRequest through: anH2Client [
+	"Answer a ZnResponse as soon as its headers arrive. Read its entity stream to the end or close it to cancel only this download."
+
+	^ (HTTPCacheZincCall on: aZnRequest) streamWith: self through: anH2Client
+]
+
 { #category : 'configuring' }
 HTTPCache >> switchOff [
 	"Send every request on and keep nothing, until switchOn. What is stored stays."

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `HTTPCache>>streamHTTP2:through:` streams a download through the disk cache with an
+  optional `H2Client`. Closing the stream early cancels only that download. The cache checks
+  the declared size before storing and honours `stale-if-error` on connection failures and
+  resets before the headers.
 - A cache that follows RFC 9111, for one user or for many: freshness, `Vary`, `Authorization`,
   the directives of requests and answers, and what an unsafe method makes invalid.
 - Asking again with `ETag` and `Last-Modified`, `stale-while-revalidate` and `stale-if-error`

@@ -26,18 +26,7 @@ HTTPCacheLargeBody class >> read: aUrl folder: aPath megabytes: anInteger [
 	client
 		streaming: true;
 		url: aUrl.
-	2 timesRepeat: [
-			| body |
-			body := self new readFrom: client get.
-			Stdio stdout
-				nextPutAll: 'read ';
-				print: body;
-				nextPutAll: ', ';
-				nextPutAll: (client event decision usesStore
-						 ifTrue: [ 'from the store' ]
-						 ifFalse: [ 'from the server' ]);
-				lf;
-				flush ]
+	2 timesRepeat: [ (self new readFrom: client get) reportFromStore: client event decision usesStore ]
 ]
 
 { #category : 'printing' }
@@ -63,4 +52,18 @@ HTTPCacheLargeBody >> readFrom: aStream [
 				            from: 1
 				            to: count
 				            in: buffer ]
+]
+
+{ #category : 'printing' }
+HTTPCacheLargeBody >> reportFromStore: aBoolean [
+
+	Stdio stdout
+		nextPutAll: 'read ';
+		print: self;
+		nextPutAll: ', ';
+		nextPutAll: (aBoolean
+				 ifTrue: [ 'from the store' ]
+				 ifFalse: [ 'from the server' ]);
+		lf;
+		flush
 ]

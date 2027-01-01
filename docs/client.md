@@ -62,10 +62,40 @@ is kept.
 
 A cache in memory holds each content whole. Use a folder for large ones.
 
+### HTTP/2
+
+With the `client` group of [pharo-http2](https://github.com/Gabriel-Darbord/pharo-http2)
+loaded, use `streamHTTP2:through:` for a large download. The cache itself needs only Zinc.
+
+```smalltalk
+cache := HTTPCache onDisk: 'cache' asFileReference.
+cache sizeLimit: 3 * 1024 * 1024 * 1024.
+http2 := H2Client to: 'https://example.org'.
+[
+    response := cache
+        streamHTTP2: (ZnRequest get: 'https://example.org/large.zip')
+        through: http2.
+    response entity ifNotNil: [ :entity |
+        [ 'large.zip' asFileReference binaryWriteStreamDo: [ :out |
+            entity stream writeOn: out ] ] ensure: [ entity close ] ]
+] ensure: [ http2 close ]
+```
+
+The answer is a `ZnResponse` as soon as the headers arrive. On a hit the same stream protocol
+reads from the file. To take a piece at a time, use `next:` for a given count or
+`readAvailableInto:startingAt:count:` for what has come so far. Read to the end, even when
+you know the size. The server can still reset the stream after sending that many bytes.
+
+Closing the entity early cancels just that download. You can keep `http2` open for other
+requests. A reset during a read signals `H2StreamEnded`. In either case the cache drops the
+unfinished copy and wakes anyone waiting for it. If the connection fails or the stream resets
+before the headers, the cache can [give an old answer](#a-server-that-is-down).
+
 ## Another client
 
-A client that speaks with the messages of Zinc needs one block. This is
-[pharo-http2](https://github.com/Gabriel-Darbord/pharo-http2):
+A client that speaks with the messages of Zinc needs one block. Here
+[pharo-http2](https://github.com/Gabriel-Darbord/pharo-http2) reads the whole answer
+into memory.
 
 ```smalltalk
 http2 := H2Client to: 'https://example.org'.
