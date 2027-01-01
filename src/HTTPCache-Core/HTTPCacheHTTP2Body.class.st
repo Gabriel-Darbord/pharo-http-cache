@@ -5,7 +5,8 @@ Class {
 	#name : 'HTTPCacheHTTP2Body',
 	#superclass : 'HTTPCacheBody',
 	#instVars : [
-		'stream'
+		'stream',
+		'size'
 	],
 	#category : 'HTTPCache-Core-Bodies',
 	#package : 'HTTPCache-Core',
@@ -13,9 +14,9 @@ Class {
 }
 
 { #category : 'instance creation' }
-HTTPCacheHTTP2Body class >> on: aStream [
+HTTPCacheHTTP2Body class >> on: aStream size: anIntegerOrNil [
 
-	^ self new on: aStream
+	^ self new on: aStream size: anIntegerOrNil
 ]
 
 { #category : 'private' }
@@ -33,13 +34,20 @@ HTTPCacheHTTP2Body >> isExhausted [
 ]
 
 { #category : 'initialization' }
-HTTPCacheHTTP2Body >> on: aStream [
+HTTPCacheHTTP2Body >> on: aStream size: anIntegerOrNil [
 
-	stream := aStream
+	stream := aStream.
+	size := anIntegerOrNil
 ]
 
 { #category : 'reading' }
 HTTPCacheHTTP2Body >> readSome: aByteArray startingAt: start count: count [
 
 	^ stream readInto: aByteArray startingAt: start count: count
+]
+
+{ #category : 'accessing' }
+HTTPCacheHTTP2Body >> size [
+
+	^ size
 ]

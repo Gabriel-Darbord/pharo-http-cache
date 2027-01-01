@@ -159,9 +159,12 @@ When the cache could keep the answer, the second read must leave the server alon
 The memory of the image may not grow by more than 200 MB.
 
 Only this check loads [pharo-http2](https://github.com/Gabriel-Darbord/pharo-http2).
-On one connection the server holds back bytes, sees a cancellation, resets another stream
-after its declared length and lets a third finish. A waiting reader must fetch a complete
-replacement each time. The server also answers a conditional request with 304.
+On one connection the server holds back bytes, sees a cancellation, resets streams after
+their declared lengths and lets another finish. A waiting reader must fetch a complete
+replacement. The server also answers a conditional request with 304.
+
+An answer known to exceed the entry limit must leave no reader waiting. The check also
+asks for a stale answer after a reset before the headers and again after the server stops.
 
 ## In CI
 

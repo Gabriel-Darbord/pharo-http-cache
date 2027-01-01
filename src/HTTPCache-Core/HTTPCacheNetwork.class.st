@@ -35,6 +35,13 @@ HTTPCacheNetwork >> canSendInBackground [
 	^ background isNotNil
 ]
 
+{ #category : 'accessing' }
+HTTPCacheNetwork >> errors [
+	"Failures for which the cache may use a stale answer."
+
+	^ NetworkError , ZnParseError
+]
+
 { #category : 'initialization' }
 HTTPCacheNetwork >> foreground: aBlock background: anotherBlock [
 

@@ -88,7 +88,8 @@ you know the size. The server can still reset the stream after sending that many
 
 Closing the entity early cancels just that download. You can keep `http2` open for other
 requests. A reset during a read signals `H2StreamEnded`. In either case the cache drops the
-unfinished copy and wakes anyone waiting for it.
+unfinished copy and wakes anyone waiting for it. If the connection fails or the stream resets
+before the headers, the cache can [give an old answer](#a-server-that-is-down).
 
 ## Another client
 

@@ -219,8 +219,14 @@ HTTPCacheBody >> skip: count [
 
 { #category : 'reading' }
 HTTPCacheBody >> upToEnd [
+	"The size helps allocate the result. HTTP/2 can still reset the stream after the last promised byte."
 
-	self size ifNotNil: [ :size | size <= self wholeReadLimit ifTrue: [ ^ self next: size ] ].
+	self size ifNotNil: [ :size |
+			size <= self wholeReadLimit ifTrue: [
+					| bytes |
+					bytes := self next: size.
+					self atEnd ifFalse: [ HTTPCacheIncomplete signal: 'More bytes than promised' ].
+					^ bytes ] ].
 	^ ByteArray streamContents: [ :output | self writeOn: output ]
 ]
 

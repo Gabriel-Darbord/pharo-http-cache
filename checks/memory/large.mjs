@@ -119,7 +119,7 @@ await checkClient('client', 'HTTPCacheLargeBody', `${url}/large`, 'client')
 origin.close()
 
 // The client must read a prefix before it can ask us to release the rest.
-let other, reset, cancelled
+let other, reset, empty, cancelled
 let sessions = 0
 const http2 = createHTTP2Server((request, response) => {
   if (request.url === '/large') return sendLarge(request, response)
@@ -141,10 +141,25 @@ const http2 = createHTTP2Server((request, response) => {
       // Hold END_STREAM even after all the promised bytes. A reset still invalidates them.
       stream.respond({ ...fresh, 'content-length': 3 }, { waitForTrailers: true })
       return stream.write('abc')
+    case '/empty':
+      empty = stream
+      return stream.respond({ ...fresh, 'content-length': 0 }, { waitForTrailers: true })
     case '/release':
+      empty.close(constants.NGHTTP2_INTERNAL_ERROR)
       reset.close(constants.NGHTTP2_INTERNAL_ERROR)
       other.end('cdef')
       return response.end('ok')
+    case '/oversize':
+      response.writeHead(200, { ...fresh, 'content-length': 6 })
+      return response.end('abcdef')
+    case '/failure':
+      if (request.headers['if-none-match'] === '"old"') {
+        // Reset before the headers, then refuse the next connection.
+        http2.close()
+        return stream.close(constants.NGHTTP2_INTERNAL_ERROR)
+      }
+      response.writeHead(200, { 'cache-control': 'max-age=0, stale-if-error=1000', etag: '"old"' })
+      return response.end('old')
     case '/stale':
       if (request.headers['if-none-match'] === '"one"') {
         response.writeHead(304, { ...fresh, etag: '"one"' })
@@ -163,7 +178,7 @@ await new Promise(resolve => http2.listen(0, '127.0.0.1', resolve))
 await checkClient('HTTP/2 client', 'HTTPCacheHTTP2Check', `http://localhost:${http2.address().port}`, 'http2')
 if (sessions !== 1) problems.push(`HTTP/2 used ${sessions} connections`)
 if (cancelled?.rstCode !== constants.NGHTTP2_CANCEL) problems.push('No HTTP/2 cancellation')
-http2.close()
+if (http2.listening) http2.close()
 problems.forEach(each => console.log(`FAILED ${each}`))
 fs.rmSync(path.join(work, 'proxy'), { recursive: true, force: true })
 process.exit(problems.length === 0 ? 0 : 1)

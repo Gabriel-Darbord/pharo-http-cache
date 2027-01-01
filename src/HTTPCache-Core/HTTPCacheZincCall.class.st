@@ -43,7 +43,8 @@ HTTPCacheZincCall >> bodyOf: anExchange response: aZnResponse [
 			^ (self bodyFrom: aZnResponse entity)
 				  endAction: [ :complete | anExchange cancel ];
 				  yourself ].
-	(aZnResponse headers at: 'Content-Encoding' ifAbsent: [ '' ]) = 'gzip' ifFalse: [ ^ HTTPCacheHTTP2Body on: stream ].
+	(aZnResponse headers at: 'Content-Encoding' ifAbsent: [ '' ]) = 'gzip' ifFalse: [
+		^ HTTPCacheHTTP2Body on: stream size: aZnResponse contentLength ].
 	body := self bodyFrom: aZnResponse entity.
 	body endAction: [ :complete |
 			complete
@@ -186,7 +187,9 @@ HTTPCacheZincCall >> send: aRequest through: anH2Client [
 HTTPCacheZincCall >> streamWith: aCache through: anH2Client [
 
 	| answer |
-	answer := aCache execute: request through: [ :each | self send: each through: anH2Client ].
+	answer := aCache
+		          execute: request
+		          on: (HTTPCacheHTTP2Network foreground: [ :each | self send: each through: anH2Client ] background: nil).
 	^ [ self streamingResponseFrom: answer ] ifCurtailed: [ answer close ]
 ]
 
